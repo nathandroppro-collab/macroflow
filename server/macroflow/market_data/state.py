@@ -16,12 +16,12 @@ TFS = (5, 15, 60)
 class Minute:
     __slots__ = ("start", "o", "h", "l", "c", "v", "buy", "sell", "unk", "pv", "p2v", "px", "n", "slot", "vwap", "sigma", "W", "PV", "P2V",
                  "delta", "D", "cov", "cvd", "imb_b", "imb_s", "stk_b", "stk_s", "ab_cand", "ab_conf", "rvol", "rvol_cum", "vcum", "tradable",
-                 "approx", "empty", "d3", "fp_event")
+                 "approx", "empty", "d3", "fp_event", "dh", "dl")
 
     def __init__(self, start):
         self.start = start
         self.o = self.h = self.l = self.c = None
-        self.v = self.buy = self.sell = self.unk = self.pv = self.p2v = self.n = 0
+        self.v = self.buy = self.sell = self.unk = self.pv = self.p2v = self.n = self.dh = self.dl = 0
         self.px = {}
         self.approx = self.empty = False
         self.tradable = True
@@ -44,8 +44,12 @@ class Minute:
             r = self.px[p] = [0, 0, 0]
         if side > 0:
             self.buy += q; r[0] += q
+            if self.buy - self.sell > self.dh:
+                self.dh = self.buy - self.sell       # extrêmes intra-minute du delta, pour les chandeliers CVD
         elif side < 0:
             self.sell += q; r[1] += q
+            if self.buy - self.sell < self.dl:
+                self.dl = self.buy - self.sell
         else:
             self.unk += q; r[2] += q
 
@@ -108,6 +112,7 @@ class InstrumentState:
         self.signed = True
         self.issues: dict[str, int] = {}
         self.ext: list = []                   # minutes hors séance d'étude, lecture seule
+        self.event_time = None                # première minute entière après la dernière annonce reçue
 
     # --- copie légère : les séances closes sont partagées -------------------------------------
     def clone(self, cfg=None):
@@ -365,8 +370,18 @@ class InstrumentState:
         return I.vwap_stats(W, PV, P2)
 
     def anchor_time(self, i):
+        """Instant d'ancrage connu à cet instant : heure, dernière annonce reçue ou dernier pivot confirmé."""
         v = self.cfg[f"anchor_{i}"]
-        return at(self.cur.day, v) if v and self.cur else None
+        if not v or not self.cur:
+            return None
+        if v == "event":
+            return self.event_time
+        if v.startswith("pivot"):
+            hi, ms = v == "pivot_high", self.cur.minutes
+            p = I.pivots([m.h if hi else m.l for m in ms], hi)
+            return ms[p[-1]].start if p else None
+        t = at(self.cur.day, v)
+        return t if self.cur.minutes and self.cur.minutes[-1].end > t else None
 
     def divergences(self):
         """Divergences prix/CVD : annotation datée de la confirmation du second pivot."""

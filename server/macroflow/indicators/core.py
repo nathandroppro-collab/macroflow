@@ -103,12 +103,12 @@ def d_window(bars, cov_min: float):
 
 
 def pivots(vals, high: bool, side: int = 2):
-    """Indices des pivots stricts confirmés par `side` barres de chaque côté."""
+    """Indices des pivots confirmés par `side` barres de chaque côté. À extrême égal, la première barre est retenue."""
     sg = 1 if high else -1
     out = []
     for i in range(side, len(vals) - side):
         v = vals[i] * sg
-        if all(v > vals[j] * sg for j in range(i - side, i + side + 1) if j != i):
+        if all(v > vals[j] * sg for j in range(i - side, i)) and all(v >= vals[j] * sg for j in range(i + 1, i + side + 1)):
             out.append(i)
     return out
 

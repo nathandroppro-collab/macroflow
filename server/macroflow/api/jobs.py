@@ -10,8 +10,13 @@ def _spec(s):
     return R.run_spec(s)
 
 
-def _examples(s, h):
-    return R.collect_examples(s, h)
+def _examples(s, h, gex=False):
+    return R.collect_examples(s, h, gex=gex)
+
+
+def _study(s):
+    from ..event_study.study import run
+    return run(s)
 
 
 def _ohlcv(var, dsid, doc):
@@ -90,14 +95,74 @@ class Jobs:
             if plan == "exits":
                 e = [[(t["trade_id"], t["entries"]) for t in sorted(r["trades"], key=lambda t: t["trade_id"])] for r in job["results"][:3]]
                 job["same_entries"] = e[0] == e[1] == e[2]
+            if plan == "macro":
+                job["macro"] = R.macro_report(job["results"])
+            for r in job["results"]:
+                r.pop("signal_list", None)
         return self._bg(job, go)
 
+    def study(self, base):
+        """Réactions historiques par famille d'annonce."""
+        job = self._new("study", "Réactions historiques aux annonces", 1)
+
+        def go():
+            job["results"] = self._pool().submit(_study, base).result()
+            job["done"] = 1
+        return self._bg(job, go)
+
+    def walkforward(self, base, train=60, test=20):
+        """Validation glissante : réglages choisis sur l'apprentissage, mesurés sur les séances suivantes."""
+        days = self._days(base)
+        W = R.walk_forward(days, train, test, test)
+        if not W:
+            need = -(-(train + test) * 5 // 4)
+            raise ValueError(f"Profondeur insuffisante : {len(days)} séances disponibles, {need} nécessaires pour une fenêtre {train}/{test} placée avant le test final scellé")
+        job = self._new("walkforward", f"Validation glissante {train}/{test}", len(W) * (len(R.WF_GRID) + 1))
+        job["variants_tried"] = len(R.WF_GRID)
+
+        def go():
+            per = lambda d: {"from": str(d[0]), "to": str(d[-1])}
+            tr = [dict(base, label=f"{i}|{k}", doc=R.with_values(base["doc"], **g), **per(a)) for i, (a, _) in enumerate(W) for k, g in enumerate(R.WF_GRID)]
+            res = self._all(job, tr)
+            n = len(R.WF_GRID)
+            best = [max(range(n), key=lambda k: R.robust_score(res[i * n + k])) for i in range(len(W))]
+            te = self._all(job, [dict(base, label=f"Test {i + 1} · " + " ".join(f"{a}={b:g}" for a, b in R.WF_GRID[best[i]].items()), doc=R.with_values(base["doc"], **R.WF_GRID[best[i]]), **per(b)) for i, (_, b) in enumerate(W)])
+            job["windows"] = [{"train": per(a), "test": per(b), "selected": R.WF_GRID[best[i]], "train_r": res[i * n + best[i]]["metrics"]["mean_r"], "train_trades": res[i * n + best[i]]["metrics"]["trades"], "test_r": te[i]["metrics"]["mean_r"], "test_trades": te[i]["metrics"]["trades"], "test_net": te[i]["metrics"]["net"]} for i, (a, b) in enumerate(W)]
+            for r in te:
+                r.pop("signal_list", None)
+            job["results"] = te
+        return self._bg(job, go)
+
+    def _days(self, base):
+        if base["source"] == "synthetic":
+            return R.synth_days(base)
+        from ..adapters.files import Datasets
+        from ..engine.factory import VAR
+        return Datasets(VAR / "datasets").plan(base["source"])["days"]
+
+    def open_test(self, i):
+        """Ouvre le test final une seule fois, avec le réglage déjà retenu. L'ouverture est datée et définitive."""
+        job = self.get(i)
+        if not job or job["kind"] != "optimize" or not job.get("selected"):
+            raise ValueError("Aucune optimisation terminée à cet identifiant")
+        if not job["split"]["sealed"]:
+            raise ValueError("Le test final de cette étude a déjà été ouvert")
+        job["split"]["sealed"], job["test_opened_at"], job["test"] = False, time.time(), "en cours"
+        self.j[i] = job
+
+        def go():
+            try:
+                r = self._pool().submit(_spec, dict(job["base"], label="Test final · " + job["selected"]["label"], doc=R.with_values(job["base"]["doc"], **job["selected"]["grid"]), **job["test_period"])).result()
+                r.pop("signal_list", None)
+                job["test"] = r
+            except Exception as ex:
+                job["test"] = f"échec : {type(ex).__name__}"
+            self.common.job_put(i, job["kind"], job)
+        threading.Thread(target=go, daemon=True).start()
+        return job
+
     def optimize(self, base):
-        days = R.synth_days(base) if base["source"] == "synthetic" else None
-        if days is None:
-            from ..adapters.files import Datasets
-            from ..engine.factory import VAR
-            days = Datasets(VAR / "datasets").plan(base["source"])["days"]
+        days = self._days(base)
         if len(days) < 10:
             raise ValueError("Au moins 10 séances sont nécessaires pour séparer développement, validation et test")
         dev, val, test = R.split_dates(days)
@@ -107,13 +172,14 @@ class Jobs:
         job["split"] = {"dev": [str(dev[0]), str(dev[-1]), len(dev)], "val": [str(val[0]), str(val[-1]), len(val)], "test": [str(test[0]), str(test[-1]), len(test)], "sealed": True}
         job["walk_forward"] = [{"train": [str(a[0]), str(a[-1])], "test": [str(b[0]), str(b[-1])]} for a, b in wf] or None
         job["walk_note"] = "" if wf else f"Profondeur insuffisante pour la validation glissante 60/20 : {len(days)} séances disponibles, 100 nécessaires avant le test final."
-        job["variants_tried"] = len(specs)
+        job["variants_tried"], job["base"] = len(specs), base
 
         def go():
             r = self._all(job, specs)
+            for x in r:
+                x.pop("signal_list", None)
             job["results"] = r
-            # score robuste : R net moyen pénalisé quand l'échantillon est petit
-            sc = lambda x: ((x["metrics"]["mean_r"] or 0) * min(1, x["metrics"]["trades"] / 10))
+            sc = R.robust_score
             top = sorted(range(len(r)), key=lambda i: -sc(r[i]))[:3]
             v = self._all(job, [dict(specs[i], label="Validation · " + specs[i]["label"], **{"from": str(val[0]), "to": str(val[-1])}) for i in top])
             best = max(range(len(top)), key=lambda k: sc(v[k]))
@@ -122,18 +188,36 @@ class Jobs:
             job["test_period"] = {"from": str(test[0]), "to": str(test[-1])}
         return self._bg(job, go)
 
-    def models(self, base, origin, insts, horizons):
-        from ..analysis.model import validate
-        job = self._new("models", "Préparation des probabilités", len(horizons))
+    def models(self, base, origin, insts, horizons, gex=False):
+        """Modèle à six indicateurs et, sur demande, modèle enrichi évalué sur exactement les mêmes fenêtres."""
+        from ..analysis.model import validate, compare, FEATURES, GEX_FEATURES
+        job = self._new("models", "Préparation des probabilités" + (" avec comparaison GEX" if gex else ""), len(horizons))
+        keep = ("name", "inst", "horizon", "eligible", "reasons", "n", "sessions", "brier", "brier_ref", "logloss", "logloss_ref", "classes", "temperature", "reliability", "test_end", "features", "l2", "software", "gain_floor")
 
         def go():
-            fs = {self._pool().submit(_examples, base, h): h for h in horizons}
+            fs = {self._pool().submit(_examples, base, h, gex): h for h in horizons}
+            job["comparisons"] = []
             for f in as_completed(fs):
                 h, rows = fs[f], f.result()
                 for i in insts:
-                    m = validate(rows.get(i, []), inst=i, horizon=h, doc=base["doc"], origin=origin)
+                    L = rows.get(i, [])
+                    kw = dict(inst=i, horizon=h, doc=base["doc"], origin=origin)
+                    if gex:
+                        L = [r for r in L if r["g"]]            # échantillon commun aux deux modèles
+                    m = validate(L, **kw)
                     self.common.model_put(m)
-                    job["results"].append({k: m.get(k) for k in ("name", "inst", "horizon", "eligible", "reasons", "n", "sessions", "brier", "brier_ref", "logloss", "logloss_ref", "classes", "temperature", "reliability", "test_end")})
+                    out = [m]
+                    if gex:
+                        e = validate([{**r, "x": r["x"] + r["g"]} for r in L], name="gex", features=FEATURES + GEX_FEATURES, **kw)
+                        self.common.model_put(e)
+                        out.append(e)
+                        ok, why = compare(m, e)
+                        job["comparisons"].append({"inst": i, "horizon": h, "ok": ok, "why": why, "n": len(L)})
+                    for x in out:
+                        d = {k: x.get(k) for k in keep}
+                        if x.get("coef"):
+                            d["coef"] = [[round(c, 4) for c in row] for row in x["coef"]]
+                        job["results"].append(d)
                 job["done"] += 1
         return self._bg(job, go)
 

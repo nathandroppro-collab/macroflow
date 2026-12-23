@@ -112,7 +112,7 @@ def test_14_ohlcv_sans_footprint_et_source_retardee(client, tmp_path):
     r = client.post("/imports/validate", files={"file": ("b.csv", "\n".join(rows))}).json()
     assert r["kind"] == "bars" and not r["missing"]
     d = client.post("/imports", json={"token": r["token"], "name": "barres", "kind": "bars", "mapping": r["mapping"], "calendar": {"rules": True}, "rights": True, "contracts": {"MESM6": {"month": "2026-06", "last_trade": "2026-06-18"}}}).json()["dataset"]
-    assert d["level"] == "C" and d["capabilities"]["Footprint"] == "indisponible"
+    assert d["level"] == "C" and d["capabilities"]["MES"]["Footprint"] == "indisponible"
     s = client.post("/replay", json={"mode": "replay", "action": "load", "source": {"type": "dataset", "key": d["id"]}}).json()
     assert s["badge"]["text"].startswith("REPLAY DU") and "DIRECT" not in s["badge"]["text"]
     s = client.post("/replay", json={"mode": "replay", "action": "seek", "t": s["t0"] + 60 * MIN}).json()
@@ -165,7 +165,7 @@ def test_17_volumes_comptes_une_fois_et_navigateur_lent(client):
     for t, p, q, sd in zip(tk.tt.tolist(), tk.tp.tolist(), tk.tq.tolist(), tk.ts.tolist()):
         s2.trade(t, t, p, q, sd)
     s1.close_session(); s2.close_session()
-    f = lambda s: [(m.o, m.h, m.l, m.c, m.v, m.buy, m.sell, m.unk, m.vwap, m.sigma, m.cvd, m.stk_b, m.ab_cand, sorted(m.px.items())) for m in s.sessions[-1].minutes]
+    f = lambda s: [(m.o, m.h, m.l, m.c, m.v, m.buy, m.sell, m.unk, m.vwap, m.sigma, m.cvd, m.stk_b, m.ab_cand, m.dh, m.dl, sorted(m.px.items())) for m in s.sessions[-1].minutes]
     assert f(s1) == f(s2)
     # un client qui ne lit pas ne freine pas le moteur
     client.post("/bot/start", json={})

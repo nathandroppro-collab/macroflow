@@ -62,6 +62,7 @@ class Trade:
     comment: str = ""
     conditions: list = field(default_factory=list)
     label: str = ""
+    rules: dict = field(default_factory=dict)     # règles de sortie de la version qui a ouvert le trade
     slip_ticks: float = 0.0       # glissement constaté vs déclenchement / niveau
     spread_ticks: float = 0.0
 

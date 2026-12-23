@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from math import ceil
 from ..timeutil import MIN, hm
+from ..indicators import core as I
 
 NIV = {"poc_mid": "POC veille", "vah": "VAH veille", "val": "VAL veille"}
 
@@ -101,7 +102,7 @@ def confirmation(st, side, b, level):
             cond("fp", "Empilement ou absorption confirmée", f"{n} rangées" if n else "absorption" if fp else "aucun", f">= {c.fp_stack} rangées", fp, "", "Attendre un déséquilibre empilé ou une absorption confirmée.", param="fp_stack")]
 
 
-def geometry(st, side, V, T, lo, hi, b):
+def geometry(st, side, V, T, lo, hi, b, live=False):
     """Déclenchement, stop initial et espace disponible. Renvoie (données, conditions)."""
     c, P = st.cfg, st.spec.price
     a1, a5 = st.atr[1].value, st.atr[5].value
@@ -114,7 +115,7 @@ def geometry(st, side, V, T, lo, hi, b):
         stop = trig - side * dist
     mx = c.stop_max_atr5 * a5 if a5 else None
     L = st.prev_levels or {}
-    ms = st.cur.minutes[:-1]
+    ms = st.cur.minutes if live else st.cur.minutes[:-1]      # extrêmes de séance hors barre de confirmation
     ext = (max(m.h for m in ms) if side > 0 else min(m.l for m in ms)) if ms else None
     lv = [L[k] for k in NIV if k in L and abs(L[k] - V) > T] + ([ext] if ext is not None else [])
     ahead = [side * (x - trig) for x in lv if side * (x - trig) > 0]
@@ -122,6 +123,30 @@ def geometry(st, side, V, T, lo, hi, b):
     C = [cond("stop", "Distance du stop", P(dist), f"<= {P(mx):.2f}" if mx else "N/D", mx is not None and 0 < dist <= mx, "points", "Stop structurel trop éloigné : entrée refusée.", param="stop_max_atr5"),
          cond("space", "Espace avant le prochain niveau", r2(sp) if sp is not None else "non mesurable", f">= {c.space_min_r:.1f}", sp >= c.space_min_r if sp is not None else not c.space_unknown_reject, "R", "Prochain niveau trop proche.", param="space_min_r")]
     return (trig, stop, inval, dist, sp), C
+
+
+class LiveBar:
+    """Minute en formation, vue à la dernière transaction reçue. Réservée à la variante intrabougie."""
+
+    def __init__(self, st, acc, p):
+        c = st.cfg
+        self.o, self.h, self.l, self.c, self.v = acc.o, acc.h, acc.l, p, acc.v
+        s = st.cur
+        self.vwap, _ = I.vwap_stats(s.W + acc.v, s.PV + acc.pv, s.P2V + acc.p2v)
+        self.buy, self.sell = acc.buy, acc.sell
+        _, self.D, self.cov = I.delta_stats(acc.buy, acc.sell, acc.unk)
+        self.d3 = I.d_window(s.minutes[-2:] + [self], c.coverage_min) if len(s.minutes) >= 2 else None
+        n = len(s.minutes)
+        self.rvol = I.rvol(acc.v, st.ref_v[n]) if n < len(st.ref_v) else None
+        self.stk_b = self.stk_s = []
+        self.ab_conf = 0
+        if self.cov is not None and self.cov >= c.coverage_min:
+            k = c.fp_row_ticks
+            B, S = I.imbalances(I.fp_rows(acc.px, k), k, c.fp_ratio, c.fp_min_dominant)
+            self.stk_b, self.stk_s = I.stacks(B, k, c.fp_stack), I.stacks(S, k, c.fp_stack)
+        pb = s.minutes[-1] if s.minutes else None
+        if pb and (pb.ab_cand > 0 and p > pb.h or pb.ab_cand < 0 and p < pb.l):
+            self.ab_conf = pb.ab_cand
 
 
 class StrategyBook:
@@ -135,6 +160,8 @@ class StrategyBook:
         self.conds = {i: [] for i in engine.states}
         self.view_side = {i: 1 for i in engine.states}
         self.funnel: dict = {}
+        self.watch: dict = {}          # variante intrabougie : contexte valable pour la minute en cours
+        self.live: dict = {}
 
     def _ablate(self, conds):
         for x in conds:
@@ -144,6 +171,9 @@ class StrategyBook:
     def reset(self, inst):
         for k in [k for k in self.setups if k[0] == inst]:
             del self.setups[k]
+        self.watch.pop(inst, None)
+        for k in [k for k in self.live if k[0] == inst]:
+            del self.live[k]
 
     def new_session(self, inst):
         self.reset(inst)
@@ -170,6 +200,8 @@ class StrategyBook:
                 sig = self._b(inst, st, b, side)
                 if sig:
                     out.append(sig)
+        if c.strategy_a_intra:
+            self._arm(inst, st, b, sides)
         if best:
             self.state[inst], self.conds[inst], self.view_side[inst] = (best[1], best[2]), best[3], best[4]
         return out
@@ -233,6 +265,61 @@ class StrategyBook:
             self.e.log("REFUS", inst, f"Configuration {mot} expirée : {bad['label']} = {bad['value']} (exigé {bad['threshold']})", side=side, conditions=base + K, refus="setup")
             return None, "ATTENTE", f"Expiré sans confirmation : {bad['label']}", base + K, 7 + sum(x["ok"] for x in K)
         return None, "ZONE TOUCHÉE", f"Contact {mot} depuis {hm(su.start)}, {c.confirm_bars - su.n} min pour confirmer", base + K, 8 + sum(x["ok"] for x in K)
+
+    # --- A, variante intrabougie ----------------------------------------------------------------
+    def _arm(self, inst, st, b, sides):
+        """À chaque clôture : contexte complet pour la minute qui s'ouvre. Mêmes règles que A, connues à l'ouverture."""
+        w = self.watch[inst] = {}
+        for k in [k for k in self.live if k[0] == inst]:
+            su = self.live[k]
+            su.n += 1
+            if su.n > st.cfg.confirm_bars:
+                del self.live[k]
+                self.e.log("REFUS", inst, "Intrabougie : délai de confirmation écoulé", side=su.side, refus="setup")
+        if not st.signed or st.estimated or st.cur.approx:
+            return
+        for side in sides:
+            C, b5, _ = context(st, side, b.end)
+            V, A = b.vwap, b5.atr if b5 else None
+            nl = near_level(st, V, A) if V is not None and A else None
+            T = st.tolerance(A) if A else None
+            self._ablate(C)
+            if all(x["ok"] for x in C) and nl and (nl[2] <= st.cfg.level_dist_atr * A or "level" in self.skip) and side * (b.c - V) > T:
+                w[side] = Setup("A·intra", side, V, A, T, nl[0], nl[1], b.end, b.c, b.c, 0, C)
+
+    def on_tick(self, inst, st, p, t):
+        """Confirmation évaluée transaction par transaction ; aucune donnée postérieure à la transaction reçue."""
+        acc = st.accs.get(st.next_close)
+        if acc is None:
+            return None
+        for side, w in list(self.watch.get(inst, {}).items()):
+            if (inst, side) not in self.live and abs(p - w.V) <= w.T:
+                w.lo, w.hi = acc.l, acc.h
+                self.live[(inst, side)] = w
+                del self.watch[inst][side]
+        for (i, side), su in list(self.live.items()):
+            if i != inst:
+                continue
+            su.lo, su.hi = min(su.lo, p), max(su.hi, p)
+            if side * (p - su.V) < -su.T:
+                del self.live[(i, side)]
+                self.e.log("REFUS", inst, "Intrabougie : invalidation franchie en cours de minute", side=side, refus="setup")
+                continue
+            b = LiveBar(st, acc, p)
+            K = confirmation(st, side, b, su.V)
+            self._ablate(K)
+            if not all(x["ok"] for x in K):
+                continue
+            del self.live[(i, side)]
+            (trig, stop, inval, dist, sp), G = geometry(st, side, su.V, su.T, su.lo, su.hi, b, live=True)
+            self._ablate(G)
+            sid = f"{self.e.run_id}:{inst}:AI:{'L' if side > 0 else 'S'}:{su.start // 1_000_000}"
+            sig = Signal(sid, inst, su.strat, side, t, acc.start, su.V, su.T, su.level, trig, stop, inval, dist, sp, su.conds + K + G)
+            bad = next((x for x in G if not x["ok"]), None)
+            if bad:
+                sig.status, sig.reason = "refusé", f"{bad['label']} : {bad['value']} (exigé {bad['threshold']} {bad['unit']})"
+            return sig
+        return None
 
     # --- B --------------------------------------------------------------------------------------
     def _b(self, inst, st, b, side):

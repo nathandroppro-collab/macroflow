@@ -18,6 +18,7 @@ LAT = 20_000                      # latence fictive de réception, µs
 # base (ticks), amplitude 1 min (ticks), volume moyen par minute, spread usuel
 BASE = {"MES": (27600, 4.6, 620, 1), "MNQ": (100800, 24.0, 420, 1), "MGC": (43000, 7.0, 260, 1)}
 ALIGN = {"MES": 4, "MNQ": 8, "MGC": 10}
+ROWS = {"MES": 4, "MNQ": 8, "MGC": 5}      # rangées servant à placer les niveaux, fixes quels que soient les réglages
 
 
 def rng(*key):
@@ -63,7 +64,16 @@ def regime(r, n):
 
 class Ticks:
     """Transactions et cotations d'une séance, en tableaux numpy."""
-    __slots__ = ("root", "tt", "tp", "tq", "ts", "qt", "qb", "qbs", "qa", "qas", "vwap_path")
+    __slots__ = ("root", "tt", "tp", "tq", "ts", "qt", "qb", "qbs", "qa", "qas", "vwap_path", "day")
+
+    def trades_only(self):
+        """Copie compacte sans cotations, pour garder l'historique de préchauffage en mémoire."""
+        k = Ticks()
+        k.root, k.day, k.vwap_path = self.root, self.day, []
+        k.tt, k.tp, k.tq, k.ts = self.tt, self.tp.astype(np.int32), self.tq.astype(np.int32), self.ts.astype(np.int8)
+        for a in ("qt", "qb", "qbs", "qa", "qas"):
+            setattr(k, a, np.zeros(0, np.int64))
+        return k
 
     def shift(self, k):
         self.tp += k; self.qb += k; self.qa += k
@@ -156,7 +166,8 @@ def macro_day(seed, day):
     fam, title, kind, unit, step = FAM[int(r.integers(0, 3))]
     cons = round(float(r.integers(1, 5)) * step, 6)
     val = round(cons + float(r.integers(-2, 3)) * step, 6)
-    return {"family": fam, "title": title, "kind": kind, "unit": unit, "hhmm": "10:30" if r.random() < .6 else "11:00", "consensus": cons, "value": val,
+    x = r.random()
+    return {"family": fam, "title": title, "kind": kind, "unit": unit, "hhmm": "10:00" if x < .5 else "10:30" if x < .8 else "11:00", "consensus": cons, "value": val,
             "late_s": 90 if r.random() < .15 else 1, "size": abs(val - cons) / step, "dir": {x: int(r.choice([-1, 1])) for x in ROOTS}}
 
 
@@ -189,10 +200,18 @@ def episode(r):
     return L, k + 11
 
 
-def session_ticks(root, w, seed, p0, st=None) -> Ticks:
+def levels_of(tk, root):
+    """POC, VAH et VAL d'une séance fictive, pour ouvrir la suivante à proximité. Indépendant des réglages."""
+    from ..indicators.core import profile_levels
+    p, i = np.unique(tk.tp, return_inverse=True)
+    return profile_levels(dict(zip(p.tolist(), np.bincount(i, tk.tq).astype(np.int64).tolist())), ROWS[root], 70.0)
+
+
+def session_ticks(root, w, seed, p0, prev=None) -> Ticks:
+    """Séance fictive `w`. `prev` : séance précédente, pour les séances à épisode ouvertes près de ses niveaux."""
     r = rng(seed, root, w.day)
     pull = None
-    if st is not None and st.sessions and r.random() < .75:       # séance à épisode, ouverte près des niveaux de la veille
+    if prev is not None and r.random() < .75:
         ep, pull = episode(r)
         segs = ep + regime(r, w.slots - sum(x.n for x in ep))
     else:
@@ -208,11 +227,24 @@ def session_ticks(root, w, seed, p0, st=None) -> Ticks:
         segs = flat
     tk = simulate(root, w.start, segs, p0, r, w.slots, vscale=float(np.exp(r.normal(0, .10))))
     if pull is not None:
-        from ..indicators.core import profile_levels
-        L = profile_levels(st.sessions[-1].px, st.cfg.profile_row_ticks, st.cfg.value_area_pct)
+        L = levels_of(prev, root)
         lv = L[("vah", "poc_mid", "val")[int(r.integers(0, 3))]] + r.normal(0, .8) * BASE[root][1]
         tk.shift(round((lv - tk.vwap_path[pull]) / ALIGN[root]) * ALIGN[root])
     return tk
+
+
+def history(seed, days, window):
+    """Séances fictives successives : {actif: Ticks} pour chaque jour. window(actif, jour) -> fenêtre de référence."""
+    last = {r: None for r in ROOTS}
+    for d in days:
+        out = {}
+        for r in ROOTS:
+            pv = last[r]
+            p = BASE[r][0] if pv is None else next_open(r, int(pv.tp[-1]), seed, pv.day)
+            out[r] = tk = session_ticks(r, window(r, d), seed, p, pv)
+            tk.day = d
+            last[r] = tk
+        yield d, out
 
 
 def next_open(root, last, seed, day):
@@ -226,7 +258,7 @@ def load_minutes(st, tk: Ticks):
     ms = tk.tt - tk.tt % MIN
     cuts = np.flatnonzero(np.diff(ms)) + 1
     for a, b in zip(np.r_[0, cuts], np.r_[cuts, len(ms)]):
-        p, q, s = tk.tp[a:b], tk.tq[a:b], tk.ts[a:b]
+        p, q, s = (x[a:b].astype(np.int64) for x in (tk.tp, tk.tq, tk.ts))
         m = Minute(int(ms[a]))
         m.o, m.c, m.h, m.l = int(p[0]), int(p[-1]), int(p.max()), int(p.min())
         m.v, m.n = int(q.sum()), b - a
@@ -234,6 +266,8 @@ def load_minutes(st, tk: Ticks):
         n = m.h - m.l + 1
         cb, cs, cu = (np.bincount(p[s == k] - m.l, q[s == k], n).astype(np.int64) for k in (1, -1, 0))
         m.buy, m.sell, m.unk = int(cb.sum()), int(cs.sum()), int(cu.sum())
+        run = np.cumsum(q * s)
+        m.dh, m.dl = max(0, int(run.max())), min(0, int(run.min()))
         tot = cb + cs + cu
         m.px = {m.l + int(i): [int(cb[i]), int(cs[i]), int(cu[i])] for i in np.flatnonzero(tot)}
         st.accs[m.start] = m

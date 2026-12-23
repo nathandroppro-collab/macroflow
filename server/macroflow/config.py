@@ -4,7 +4,7 @@ Le navigateur lit ce registre par l'API et ne contient aucun seuil.
 """
 from __future__ import annotations
 import hashlib, json, copy
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 from .instruments import ROOTS
 
 T3 = lambda a, b, c: {"MES": a, "MNQ": b, "MGC": c}
@@ -28,6 +28,8 @@ class P:
     @property
     def kind(self):
         v = self.default["MES"] if isinstance(self.default, dict) else self.default
+        if self.key.startswith("anchor_"):
+            return "anchor"
         return "bool" if isinstance(v, bool) else "choice" if self.choices else "time" if isinstance(v, str) else "int" if isinstance(v, int) else "float"
 
 
@@ -45,8 +47,8 @@ PARAMS: list[P] = [
     P("band_1", "vwap", "Bande 1", 1.0, 0.25, 5.0, "écarts-types", formula="VWAP ± k·sigma"),
     P("band_2", "vwap", "Bande 2", 2.0, 0.25, 6.0, "écarts-types"),
     P("band_3", "vwap", "Bande 3", 3.0, 0.25, 8.0, "écarts-types"),
-    P("anchor_1", "vwap", "Ancrage 1", "", unit="HH:MM New York (vide = désactivé)", help="Ancrage du VWAP sur une heure de la séance courante."),
-    P("anchor_2", "vwap", "Ancrage 2", "", unit="HH:MM New York (vide = désactivé)", help="Second ancrage. Un ancrage choisi après coup est exclu des tests hors échantillon."),
+    P("anchor_1", "vwap", "Ancrage 1", "", unit="heure, annonce ou pivot", help="Heure New York, dernière annonce reçue, ou dernier pivot confirmé par deux barres. Un pivot ne sert qu'à partir de sa confirmation. Affichage seulement."),
+    P("anchor_2", "vwap", "Ancrage 2", "", unit="heure, annonce ou pivot", help="Second ancrage indépendant. Choisi après coup, il reste hors des règles d'entrée et des tests hors échantillon."),
     # Profil -------------------------------------------------------------------------------------
     P("profile_row_ticks", "profile", "Ticks par rangée de profil", T3(4, 8, 5), 1, 100, "ticks", "Largeur d'une rangée du profil de volume, alignée sur le prix zéro."),
     P("value_area_pct", "profile", "Zone de valeur", 70.0, 50.0, 95.0, "% du volume", "Part du volume contenue entre VAL et VAH.", "Extension depuis le POC vers la rangée voisine la plus échangée"),
@@ -71,8 +73,10 @@ PARAMS: list[P] = [
     # ATR ----------------------------------------------------------------------------------------
     P("atr_period", "atr", "Période ATR (Wilder)", 14, 5, 50, "barres", "Mesure l'amplitude, jamais le sens.", "ATR[t] = ((n-1)·ATR[t-1] + TR[t]) / n", "n barres"),
     # Stratégie ----------------------------------------------------------------------------------
+    P("enabled", "strategie", "Négocier cet actif", True, help="Non : l'actif reste analysé et affiché, mais le bot n'y place aucun ordre simulé."),
     P("strategy_a", "strategie", "Stratégie A : retour au VWAP en tendance", True),
     P("strategy_b", "strategie", "Stratégie B : cassure et nouveau test", False),
+    P("strategy_a_intra", "strategie", "Variante A intrabougie", False, help="Expérience distincte : les confirmations de A sont évaluées à chaque transaction, sans attendre la clôture. Réservée aux historiques tick par tick signés. À comparer au laboratoire, jamais à mélanger avec A."),
     P("allow_long", "strategie", "Autoriser les achats", True),
     P("allow_short", "strategie", "Autoriser les ventes à découvert", True),
     P("zone_tol_atr", "strategie", "Tolérance de zone", 0.15, 0.01, 1.0, "ATR 5 min", formula="T = max(2 ticks, k·ATR5), arrondi au tick supérieur"),
@@ -148,10 +152,94 @@ PARAMS: list[P] = [
     P("gex_age_under", "gex", "Âge maximal du sous-jacent", 2.0, 0.1, 600.0, "secondes", scope=G), P("gex_age_vol", "gex", "Âge maximal des volatilités ou gammas", 30.0, 1.0, 3600.0, "secondes", scope=G),
     P("gex_age_net", "gex", "Âge maximal des positions nettes", 60.0, 1.0, 86400.0, "secondes", scope=G), P("gex_coverage", "gex", "Couverture minimale de l'open interest", 95.0, 10.0, 100.0, "%", scope=G),
 ]
+_HELP = {
+    "trail_atr5": "Écart entre le sommet (ou le creux) atteint et le stop suiveur. Le stop ne recule jamais.",
+    "first_entry": 'Aucun ordre simulé avant cette heure, le temps que le VWAP et sa pente se forment.',
+    "last_entry": 'À partir de cette heure exacte, plus aucune nouvelle entrée.',
+    "force_flat": 'Toute position simulée encore ouverte reçoit une demande de clôture à cette heure.',
+    "band_1": 'Première bande autour du VWAP. Elle mesure la dispersion des prix, pas une probabilité de retournement.',
+    "band_2": 'Deuxième bande, doit rester plus large que la première.',
+    "band_3": 'Troisième bande, doit rester plus large que la deuxième.',
+    "composite_sessions": 'Nombre de séances closes réunies dans le profil composite, affiché pour le contexte.',
+    "divergence_window": 'Écart maximal entre les deux pivots comparés.',
+    "fp_row_ticks": 'Regroupe les prix du Footprint. Une rangée plus large lisse les déséquilibres.',
+    "fp_min_dominant": "Volume agressif minimal du côté dominant pour qu'un déséquilibre soit retenu.",
+    "fp_stack": 'Nombre de rangées voisines déséquilibrées dans le même sens.',
+    "absorption_delta": "Delta relatif contraire à partir duquel une absorption est possible près d'un niveau connu.",
+    "rvol_min": 'La minute de confirmation doit dépasser ce multiple du volume habituel du créneau. Le volume ne donne jamais le sens.',
+    "rvol_cum_min": 'Activité cumulée exigée pour laisser courir une position hybride après TP1.',
+    "strategy_a": "Tendance du VWAP, retour du prix sur le VWAP près d'un niveau de la veille, puis pression confirmée.",
+    "strategy_b": 'Sortie de la plage initiale avec volume, puis retour testé sur cette plage. Un seul essai par niveau et par séance.',
+    "allow_long": 'Autorise les signaux acheteurs.',
+    "allow_short": 'Autorise les signaux vendeurs, miroir exact des achats.',
+    "zone_tol_atr": 'Demi-largeur de la zone de contact autour du VWAP, figée au premier contact.',
+    "zone_tol_min": 'Plancher de la demi-largeur de zone.',
+    "confirm_bars": 'Nombre de minutes closes accordées après la barre de contact.',
+    "entry_valid_min": "Durée de vie de l'ordre stop d'entrée. Expiré, il ne revient jamais.",
+    "stop_margin": 'Distance ajoutée au-delà du creux ou du sommet de la séquence.',
+    "stop_min_atr1": "Évite un stop plus serré que le bruit d'une minute. Appliqué avant le calcul de la quantité.",
+    "space_min_r": "Distance minimale jusqu'au prochain niveau connu, en multiples du risque de prix.",
+    "space_unknown_reject": "Variante à tester : refuse l'entrée quand aucun niveau connu ne se trouve devant.",
+    "b_range_min": 'Durée de la plage initiale dont le haut et le bas sont figés.',
+    "b_rvol5": 'Activité exigée sur la barre 5 min de cassure.',
+    "b_retest_min": 'Temps accordé au prix pour revenir tester le niveau cassé.',
+    "exit_mode": 'Scalping : sortie courte. Day trading : objectif lointain et stop suiveur. Hybride : allègements puis reliquat.',
+    "scalp_tp_r": 'Objectif unique, en multiples du risque de prix initial.',
+    "scalp_time_min": "Sortie au bout de ce délai après la première exécution. Vaut aussi pour l'hybride avant TP1.",
+    "day_tp_r": 'Objectif final de la gestion day trading.',
+    "trail_start_r": 'Gain observé à partir duquel le stop suit le prix.',
+    "hyb_tp1_r": 'Premier allègement, environ 50 % de la quantité.',
+    "hyb_tp2_r": 'Deuxième allègement, environ 25 % de la quantité.',
+    "hyb_tp3_r": 'Objectif du reliquat, avec stop suiveur.',
+    "spread_max": "Au-delà, l'entrée est refusée. Les sorties ne dépendent jamais de ce filtre.",
+    "quote_max_age": "Une cotation plus ancienne n'autorise ni entrée ni exécution simulée.",
+    "feed_alert": 'Silence du flux à partir duquel la donnée est dite périmée.',
+    "slippage": 'Dégradation ajoutée au prix de chaque ordre agressif, en plus du spread déjà payé.',
+    "latency_ms": "Temps entre la décision et la prise en compte de l'ordre simulé.",
+    "risk_trade_pct": 'Perte maximale visée par trade. Fixe le nombre de contrats.',
+    "risk_open_pct": 'Plafond du risque cumulé des positions et des ordres en attente.',
+    "daily_loss_pct": "Réalisé net et latent compris. Au seuil : entrées bloquées et clôture demandée jusqu'au lendemain.",
+    "max_entries_day": "Nombre maximal d'entrées exécutées par journée de risque, tous actifs réunis.",
+    "max_entries_inst": "Nombre maximal d'entrées exécutées par journée sur cet actif.",
+    "max_positions": 'Positions et intentions simultanées, tous actifs réunis.',
+    "max_contracts": "Plafond de contrats sur l'actif, même si le budget en permet plus.",
+    "loss_pause_min": "Aucune entrée sur l'actif pendant ce délai après un trade perdant.",
+    "max_consec_losses": "Série de pertes du portefeuille qui bloque les entrées jusqu'à la séance suivante.",
+    "macro_major_before": "Suspend les nouvelles entrées avant un CPI, un Core PCE ou un rapport sur l'emploi.",
+    "macro_major_after": 'Délai de prudence après la réception effective.',
+    "macro_fomc_before": 'Suspend les nouvelles entrées avant une décision du FOMC.',
+    "macro_fomc_after": "Délai après le communiqué quand aucune conférence n'est prévue.",
+    "macro_fomc_conf_after": 'Délai après la fin confirmée de la conférence de presse.',
+    "macro_high_before": "Suspend les nouvelles entrées avant les autres annonces d'importance élevée.",
+    "macro_high_after": 'Délai de prudence après ces annonces.',
+    "macro_spread_ok_s": 'Durée pendant laquelle le spread doit rester conforme après une suspension.',
+    "w5_v": 'Part de la composante VWAP. Les trois poids 5 min totalisent 1.',
+    "w5_p": 'Part de la composante Volume Profile.',
+    "w5_f": 'Part du flux : CVD et Footprint réunis, car ils lisent les mêmes transactions.',
+    "w30_v": 'Part de la composante VWAP. Les trois poids 30 min totalisent 1.',
+    "w30_p": 'Part de la composante Volume Profile.',
+    "w30_f": 'Part du flux : CVD et Footprint réunis.',
+    "range_flow": 'En dessous de cette pression, le flux compte comme équilibré.',
+    "band5_atr": 'Largeur de la zone neutre autour du prix de départ, à 5 minutes.',
+    "band30_atr": 'Largeur de la zone neutre autour du prix de départ, à 30 minutes.',
+    "model_validity": "Au-delà, les probabilités disparaissent jusqu'à une nouvelle validation.",
+    "gex_strike_s": "Fréquence de calcul des expositions. Elle ne rajeunit pas les données d'entrée.",
+    "gex_level_s": 'Fréquence de calcul des murs et du Gamma Flip.',
+    "gex_flip_range": "Plage de prix explorée de part et d'autre du sous-jacent.",
+    "gex_age_under": 'Au-delà, le GEX reste informatif.',
+    "gex_age_vol": 'Au-delà, le GEX reste informatif.',
+    "gex_age_net": 'Au-delà, le GEX reste informatif.',
+    "gex_coverage": "Part de l'open interest de l'univers dont le gamma est exploitable.",
+}
+PARAMS = [replace(p, help=p.help or _HELP.get(p.key, "")) for p in PARAMS]
 BY_KEY = {p.key: p for p in PARAMS}
 FAMILIES = {"seance": "Séance", "vwap": "VWAP", "profile": "Volume Profile", "cvd": "CVD", "footprint": "Footprint", "rvol": "RVOL", "atr": "ATR",
             "strategie": "Stratégie", "sorties": "Sorties", "qualite": "Qualité des données", "execution": "Exécution", "risque": "Risque",
             "macro": "Filtre macro", "analyse": "Analyse", "gex": "GEX"}
+# Un changement parmi ces réglages impose de recalculer les agrégats de marché.
+STRUCT = tuple(p.key for p in PARAMS if p.family in ("seance", "profile", "footprint", "rvol", "atr")) + ("coverage_min", "zone_tol_atr", "zone_tol_min", "allow_estimated")
+# Règles de sortie copiées dans chaque trade à son ouverture : une nouvelle version ne les modifie jamais.
+EXIT_RULES = ("scalp_tp_r", "scalp_time_min", "day_tp_r", "trail_start_r", "trail_atr5", "hyb_tp1_r", "hyb_tp2_r", "hyb_tp3_r", "hyb_single", "d3_min", "rvol_cum_min")
 # Un changement dans ces familles invalide les calibrations statistiques.
 MODEL_FAMILIES = ("seance", "vwap", "profile", "cvd", "footprint", "rvol", "atr", "analyse")
 
@@ -197,9 +285,9 @@ def _check(p: P, v, where):
         return v if isinstance(v, bool) else err("valeur oui/non attendue")
     if p.kind == "choice":
         return v if v in p.choices else err(f"choix possibles : {', '.join(p.choices)}")
-    if p.kind == "time":
-        if v == "" and p.default == "":
-            return v
+    if p.kind == "anchor" and v in ("", "event", "pivot_high", "pivot_low"):
+        return v
+    if p.kind in ("time", "anchor"):
         try:
             h, m = str(v).split(":")
             assert 0 <= int(h) < 24 and 0 <= int(m) < 60 and len(m) == 2
@@ -248,7 +336,7 @@ def validate(doc: dict) -> dict:
             need(abs(e[f"w{h}_v"] + e[f"w{h}_p"] + e[f"w{h}_f"] - 1) < 1e-9, f"w{h}_v", f"les poids {h} min doivent totaliser 1")
         need(e.allow_long or e.allow_short, "allow_long", "autoriser au moins un sens")
         for k in ("anchor_1", "anchor_2"):
-            need(not e[k] or e.session_start <= e[k] < e.session_end, k, "ancrage hors séance")
+            need(":" not in e[k] or e.session_start <= e[k] < e.session_end, k, "ancrage hors séance")
     if errs:
         raise ConfigError(errs)
     return out

@@ -20,7 +20,9 @@ def main():
     print(f"MACROFLOW : {url}  (Ctrl+C pour arrêter)")
     if not o.no_browser:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
-    uvicorn.run(create_app(), host="127.0.0.1", port=o.port, log_level="warning")
+    app = create_app()
+    threading.Thread(target=app.state.hub.rt, args=("demo",), daemon=True).start()      # préparation pendant l'ouverture du navigateur
+    uvicorn.run(app, host="127.0.0.1", port=o.port, log_level="warning", ws_max_size=1 << 20)
 
 
 if __name__ == "__main__":

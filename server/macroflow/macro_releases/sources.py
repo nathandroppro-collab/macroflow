@@ -10,75 +10,38 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urlparse
 from defusedxml import ElementTree as ET
-from ..timeutil import to_us, from_us, iso, NY, SEC
+from ..timeutil import to_us, NY
+from ..macro_calendar.ics import decode_ics, classify
+from ..economic_series.series import SERIES, TREASURY, decode_bls, decode_treasury, transform, curve_metrics
+from .errors import SourceError, QuotaExceeded, TermsChanged
 
 ALLOWED = {"api.bls.gov", "www.bls.gov", "www.federalreserve.gov", "home.treasury.gov"}
-VERIFIED = "2026-12-23"
+# Dernière lecture des conditions par l'éditeur du logiciel. None : page officielle non relue, à vérifier par l'utilisateur.
+BLS_CHECK = dict(verified=None, check="Limites annoncées par le BLS (25 requêtes, 25 séries, 10 ans) retrouvées par recherche le 23/12/2026. Page officielle non relue directement : consultez-la avant un usage régulier.")
+FED_CHECK = dict(verified="2026-12-23", check="Page de la Réserve fédérale relue : contenu du domaine public, citation du Board demandée, logos et sceaux exclus.")
+UST_CHECK = dict(verified="2026-12-23", check="Documentation du flux XML du Trésor relue : adresse et paramètres conformes.")
 
-# id, libellé, thème, unité, fréquence, transformation brute, série corrigée des variations saisonnières
-SERIES = {
-    "CUSR0000SA0": ("CPI, indice global CVS", "inflation", "indice 1982-84=100", "mensuel", True), "CUSR0000SA0L1E": ("CPI sous-jacent, indice CVS", "inflation", "indice 1982-84=100", "mensuel", True),
-    "CUUR0000SA0": ("CPI, indice global non CVS", "inflation", "indice 1982-84=100", "mensuel", False), "CUUR0000SA0L1E": ("CPI sous-jacent, indice non CVS", "inflation", "indice 1982-84=100", "mensuel", False),
-    "WPSFD4": ("PPI demande finale, indice CVS", "inflation", "indice nov. 2009=100", "mensuel", True),
-    "CES0000000001": ("Emploi non agricole, niveau", "emploi", "milliers d'emplois", "mensuel", True), "LNS14000000": ("Taux de chômage", "emploi", "%", "mensuel", True),
-    "CES0500000003": ("Salaire horaire moyen", "emploi", "USD", "mensuel", True), "JTS000000000000000JOL": ("Offres d'emploi JOLTS", "emploi", "milliers", "mensuel", True)}
-TREASURY = {"UST2Y": ("Rendement US 2 ans", "taux nominaux", "BC_2YEAR", "nominal"), "UST10Y": ("Rendement US 10 ans", "taux nominaux", "BC_10YEAR", "nominal"), "UST30Y": ("Rendement US 30 ans", "taux nominaux", "BC_30YEAR", "nominal"),
-            "TIPS10Y": ("Rendement réel US 10 ans", "taux réels", "TC_10YEAR", "real")}
 UNAVAILABLE = [("PCE et Core PCE", "inflation", "Import des tableaux gratuits du BEA", "https://www.bea.gov/data/personal-consumption-expenditures-price-index"), ("PIB réel annualisé", "activité", "Import des tableaux gratuits du BEA", "https://www.bea.gov/data/gdp/gross-domestic-product"),
                ("Ventes au détail", "activité", "Import d'un fichier autorisé", "https://www.census.gov/retail/index.html"), ("Production industrielle", "activité", "Import d'un fichier autorisé", "https://www.federalreserve.gov/releases/g17/"),
-               ("Demandes d'allocations chômage", "emploi", "Import d'un fichier autorisé", "https://www.dol.gov/ui/data.pdf"), ("ISM et PMI", "activité", "Données sous licence : aucun accès gratuit automatisé", ""), ("Consensus des analystes", "calendrier", "Aucune source gratuite vérifiée ; saisie « estimation personnelle » possible", "")]
+               ("Demandes d'allocations chômage", "emploi", "Import d'un fichier autorisé", "https://www.dol.gov/ui/data.pdf"), ("Projections et dot plot du FOMC", "activité", "Publiés en PDF et HTML : consultation par le lien", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"), ("Fourchette cible des Fed Funds", "taux nominaux", "Aucun flux chiffré sans clé retenu : consultation par le lien ou import", "https://www.federalreserve.gov/monetarypolicy/openmarket.htm"),
+               ("BCE, Banque d'Angleterre, Banque du Japon", "calendrier", "Option : import CSV ou ICS de leurs calendriers publics", ""), ("Dollar et autres séries", "dollar", "Import d'un fichier autorisé seulement", ""), ("ISM et PMI", "activité", "Données sous licence : aucun accès gratuit automatisé", ""), ("Consensus des analystes", "calendrier", "Aucune source gratuite vérifiée ; saisie « estimation personnelle » possible", "")]
 
 REGISTRY = [
-    dict(id="bls_api", name="BLS · API publique v1", url="https://api.bls.gov/publicAPI/v1/timeseries/data/", mode="JSON sans inscription", cost=0, limit="25 requêtes par jour, 25 séries et 10 ans par requête", quota=(20, 86400), min_gap=3600, frequency="mensuelle, à la publication officielle",
+    dict(id="bls_api", **BLS_CHECK, name="BLS · API publique v1", url="https://api.bls.gov/publicAPI/v1/timeseries/data/", mode="JSON sans inscription", cost=0, limit="25 requêtes par jour, 25 séries et 10 ans par requête", quota=(20, 86400), min_gap=3600, frequency="mensuelle, à la publication officielle",
          rights="Domaine public américain ; citer le BLS. Calcul, stockage et replay locaux.", docs="https://www.bls.gov/developers/api_faqs.htm", kind="PUBLICATION OFFICIELLE"),
-    dict(id="bls_rss", name="BLS · flux RSS des publications", url="https://www.bls.gov/feed/bls_latest.rss", mode="RSS", cost=0, limit="aucune limite chiffrée ; une requête par quart d'heure ici", quota=(48, 86400), min_gap=900, frequency="à la publication", rights="Domaine public américain ; citer le BLS.", docs="https://www.bls.gov/feed/", kind="PUBLICATION OFFICIELLE"),
-    dict(id="bls_ics", name="BLS · calendrier des publications (ICS)", url="https://www.bls.gov/schedule/news_release/bls.ics", mode="ICS", cost=0, limit="une requête par 12 heures ici", quota=(4, 86400), min_gap=43200, frequency="annuelle, avec révisions", rights="Domaine public américain ; citer le BLS.", docs="https://www.bls.gov/schedule/news_release/", kind="PUBLICATION OFFICIELLE"),
-    dict(id="fed_monetary", name="Réserve fédérale · politique monétaire", url="https://www.federalreserve.gov/feeds/press_monetary.xml", mode="RSS", cost=0, limit="aucune limite chiffrée ; une requête par 5 minutes ici", quota=(200, 86400), min_gap=300, frequency="à la publication", rights="Informations publiques ; citer la source.", docs="https://www.federalreserve.gov/feeds/feeds.htm", kind="PUBLICATION OFFICIELLE"),
-    dict(id="fed_speeches", name="Réserve fédérale · discours", url="https://www.federalreserve.gov/feeds/speeches.xml", mode="RSS", cost=0, limit="une requête par quart d'heure ici", quota=(96, 86400), min_gap=900, frequency="à la publication", rights="Informations publiques ; citer la source.", docs="https://www.federalreserve.gov/feeds/feeds.htm", kind="PUBLICATION OFFICIELLE"),
-    dict(id="ust_nominal", name="Trésor US · courbe nominale", url="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value={year}", mode="XML", cost=0, limit="une requête par heure et par année ici", quota=(40, 86400), min_gap=3600, frequency="quotidienne, après la clôture", rights="Domaine public américain.", docs="https://home.treasury.gov/treasury-daily-interest-rate-xml-feed", kind="QUOTIDIEN"),
-    dict(id="ust_real", name="Trésor US · courbe réelle", url="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_real_yield_curve&field_tdr_date_value={year}", mode="XML", cost=0, limit="une requête par heure et par année ici", quota=(40, 86400), min_gap=3600, frequency="quotidienne, après la clôture", rights="Domaine public américain.", docs="https://home.treasury.gov/treasury-daily-interest-rate-xml-feed", kind="QUOTIDIEN"),
+    dict(id="bls_rss", **BLS_CHECK, name="BLS · flux RSS des publications", url="https://www.bls.gov/feed/bls_latest.rss", mode="RSS", cost=0, limit="aucune limite chiffrée ; une requête par quart d'heure ici", quota=(48, 86400), min_gap=900, frequency="à la publication", rights="Domaine public américain ; citer le BLS.", docs="https://www.bls.gov/feed/", kind="PUBLICATION OFFICIELLE"),
+    dict(id="bls_ics", **BLS_CHECK, name="BLS · calendrier des publications (ICS)", url="https://www.bls.gov/schedule/news_release/bls.ics", mode="ICS", cost=0, limit="une requête par 12 heures ici", quota=(4, 86400), min_gap=43200, frequency="annuelle, avec révisions", rights="Domaine public américain ; citer le BLS.", docs="https://www.bls.gov/schedule/news_release/", kind="PUBLICATION OFFICIELLE"),
+    dict(id="fed_monetary", **FED_CHECK, name="Réserve fédérale · politique monétaire", url="https://www.federalreserve.gov/feeds/press_monetary.xml", mode="RSS", cost=0, limit="aucune limite chiffrée ; une requête par 5 minutes ici", quota=(200, 86400), min_gap=300, frequency="à la publication", rights="Domaine public ; citer le Board of Governors.", docs="https://www.federalreserve.gov/feeds/feeds.htm", kind="PUBLICATION OFFICIELLE"),
+    dict(id="fed_speeches", **FED_CHECK, name="Réserve fédérale · discours", url="https://www.federalreserve.gov/feeds/speeches.xml", mode="RSS", cost=0, limit="une requête par quart d'heure ici", quota=(96, 86400), min_gap=900, frequency="à la publication", rights="Domaine public ; citer le Board of Governors.", docs="https://www.federalreserve.gov/feeds/feeds.htm", kind="PUBLICATION OFFICIELLE"),
+    dict(id="ust_nominal", **UST_CHECK, name="Trésor US · courbe nominale", url="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value={year}", mode="XML", cost=0, limit="une requête par heure et par année ici", quota=(40, 86400), min_gap=3600, frequency="quotidienne, après la clôture", rights="Domaine public américain.", docs="https://home.treasury.gov/treasury-daily-interest-rate-xml-feed", kind="QUOTIDIEN"),
+    dict(id="ust_real", **UST_CHECK, name="Trésor US · courbe réelle", url="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_real_yield_curve&field_tdr_date_value={year}", mode="XML", cost=0, limit="une requête par heure et par année ici", quota=(40, 86400), min_gap=3600, frequency="quotidienne, après la clôture", rights="Domaine public américain.", docs="https://home.treasury.gov/treasury-daily-interest-rate-xml-feed", kind="QUOTIDIEN"),
 ]
-LINKS = [("Calendrier BLS", "https://www.bls.gov/schedule/news_release/"), ("Calendrier BEA", "https://www.bea.gov/news/schedule"), ("Calendrier du FOMC", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"),
+LINKS = [("Calendrier BLS", "https://www.bls.gov/schedule/news_release/"), ("Calendrier BEA", "https://www.bea.gov/news/schedule"), ("Calendrier et communiqués du FOMC", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"), ("Fourchette cible et opérations de la Fed", "https://www.federalreserve.gov/monetarypolicy/openmarket.htm"),
          ("Cotations différées CME, consultation manuelle", "https://www.cmegroup.com/trading/about-all-delayed-quotes.html"), ("Horaires CME", "https://www.cmegroup.com/trading-hours.html")]
 BY_ID = {r["id"]: r for r in REGISTRY}
 
 
-class SourceError(Exception):
-    pass
-
-
-class QuotaExceeded(SourceError):
-    pass
-
-
-class TermsChanged(SourceError):
-    pass
-
-
 # --- Décodeurs ---------------------------------------------------------------------------------
-def decode_bls(raw: bytes | str) -> dict[str, list[dict]]:
-    d = json.loads(raw)
-    if d.get("status") != "REQUEST_SUCCEEDED":
-        msg = " ".join(d.get("message") or []) or "réponse BLS refusée"
-        if "threshold" in msg.lower() or "daily" in msg.lower():
-            raise QuotaExceeded("Quota quotidien du BLS atteint")
-        raise SourceError("BLS : " + msg[:200])
-    out = {}
-    for s in d["Results"]["series"]:
-        rows = []
-        for x in s["data"]:
-            m = re.fullmatch(r"M(0[1-9]|1[0-2])", x["period"])
-            if not m:
-                continue                                 # M13 = moyenne annuelle
-            try:
-                v = float(x["value"].replace(",", ""))
-            except ValueError:
-                continue                                 # « - » : observation absente, jamais remplacée
-            rows.append({"period": f"{x['year']}-{m.group(1)}", "value": v, "preliminary": any((f or {}).get("code") == "P" for f in x.get("footnotes", []))})
-        out[s["seriesID"]] = sorted(rows, key=lambda r: r["period"])
-    return out
-
-
 def decode_rss(raw: bytes) -> list[dict]:
     root = ET.fromstring(raw.lstrip(b"\xef\xbb\xbf").strip() if isinstance(raw, bytes) else raw)
     out = []
@@ -89,73 +52,6 @@ def decode_rss(raw: bytes) -> list[dict]:
         except Exception:
             t = None
         out.append({"id": g("guid") or g("link"), "title": re.sub(r"\s+", " ", g("title")), "link": g("link"), "published": t, "category": g("category"), "summary": re.sub(r"<[^>]+>|\s+", " ", g("description")).strip()[:400]})
-    return out
-
-
-def decode_treasury(raw: bytes) -> list[dict]:
-    root = ET.fromstring(raw.strip() if isinstance(raw, bytes) else raw)
-    D = "{http://schemas.microsoft.com/ado/2007/08/dataservices}"
-    out = []
-    for p in root.iter("{http://schemas.microsoft.com/ado/2007/08/dataservices/metadata}properties"):
-        d = p.findtext(D + "NEW_DATE")
-        if d:
-            out.append({"date": d[:10], **{c.tag[len(D):]: float(c.text) for c in p if c.tag.startswith(D + ("BC_")) or c.tag.startswith(D + "TC_") if c.text}})
-    return sorted(out, key=lambda r: r["date"])
-
-
-def decode_ics(raw: bytes | str) -> list[dict]:
-    from zoneinfo import ZoneInfo
-    s = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
-    s = re.sub(r"\r?\n[ \t]", "", s)
-    out = []
-    for blk in re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT", s, re.S):
-        f = {}
-        for ln in blk.strip().splitlines():
-            k, _, v = ln.partition(":")
-            f[k.split(";")[0].upper()] = (k, v.strip())
-        if "DTSTART" not in f:
-            continue
-        k, v = f["DTSTART"]
-        tz = re.search(r"TZID=([^;:]+)", k)
-        zone = NY
-        if tz:
-            try:
-                zone = {"US-Eastern": NY, "US/Eastern": NY}.get(tz.group(1)) or ZoneInfo(tz.group(1).strip('"'))
-            except Exception:
-                zone = NY
-        exact = "T" in v
-        dt = datetime.strptime(v.rstrip("Z"), "%Y%m%dT%H%M%S" if exact else "%Y%m%d").replace(tzinfo=timezone.utc if v.endswith("Z") else zone)
-        un = lambda x: x.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").replace("\\", "")
-        out.append({"uid": f.get("UID", ("", ""))[1] or f"{v}-{f.get('SUMMARY', ('', ''))[1]}", "title": un(f.get("SUMMARY", ("", "Événement"))[1]), "scheduled": to_us(dt), "precision": "minute" if exact else "jour", "status": f.get("STATUS", ("", ""))[1], "link": f.get("URL", ("", ""))[1]})
-    return sorted(out, key=lambda e: e["scheduled"])
-
-
-def classify(title: str) -> tuple[str, str]:
-    """(famille, importance) d'après l'intitulé officiel."""
-    t = title.lower()
-    for pat, fam, kind in ((r"consumer price|\bcpi\b", "CPI", "major"), (r"employment situation|nonfarm", "NFP", "major"), (r"personal income|\bpce\b", "CORE_PCE", "major"), (r"fomc|federal open market", "FOMC", "fomc"),
-                           (r"producer price", "PPI", "high"), (r"gross domestic|\bgdp\b", "GDP", "high"), (r"retail sales", "RETAIL", "high"), (r"job openings|jolts", "JOLTS", "high"), (r"jobless claims|unemployment insurance", "CLAIMS", "high")):
-        if re.search(pat, t):
-            return fam, kind
-    return "AUTRE", "low"
-
-
-def transform(rows: list[dict], how: str) -> list[dict]:
-    """Un indice de niveau n'est jamais présenté comme un taux : la variation est calculée et nommée."""
-    ix = {r["period"]: r["value"] for r in rows}
-
-    def back(p, n):
-        y, m = map(int, p.split("-"))
-        k = y * 12 + m - 1 - n
-        return f"{k // 12}-{k % 12 + 1:02d}"
-    if how == "niveau":
-        return rows
-    n = 12 if how == "annuel" else 1
-    out = []
-    for r in rows:
-        p = ix.get(back(r["period"], n))
-        if p:
-            out.append({"period": r["period"], "value": round(r["value"] - p, 4) if how == "variation" else round(100 * (r["value"] / p - 1), 3)})
     return out
 
 
@@ -205,8 +101,10 @@ class Fetcher:
         s["calls"].append(now)
         s["last_try"] = now
         self.contacted.add(host)
+        a = time.perf_counter()
         try:
             code, head, body = self._http(url, h)
+            s["http_ms"] = round((time.perf_counter() - a) * 1000)
         except SourceError:
             raise
         except Exception as e:
@@ -227,6 +125,7 @@ class Fetcher:
         if code != 200:
             return self._fail(sid, f"HTTP {code}", now)
         (self.dir / f"{sid}{'-' + key if key else ''}.raw").write_bytes(body)
+        self._archive(sid, key, body, now)
         c = {}
         if head.get("etag"):
             c["If-None-Match"] = head["etag"]
@@ -236,6 +135,15 @@ class Fetcher:
         s.update(last_ok=now, error=None, fails=0)
         self._save()
         return body, True
+
+    def _archive(self, sid, key, body, now, keep=20):
+        """Message d'origine conservé, horodaté : toutes ces sources publiques l'autorisent."""
+        d = self.dir / "originaux"
+        d.mkdir(exist_ok=True)
+        nm = f"{sid}{'-' + key if key else ''}"
+        (d / f"{nm}.{datetime.fromtimestamp(now, timezone.utc):%Y%m%dT%H%M%S}.raw").write_bytes(body)
+        for old in sorted(d.glob(f"{nm}.*.raw"))[:-keep]:
+            old.unlink(missing_ok=True)
 
     def _fail(self, sid, why, now):
         s = self.st(sid)
@@ -273,7 +181,7 @@ class Fetcher:
             n, per = r["quota"]
             used = len([t for t in s["calls"] if t > now - per])
             old = s["last_ok"] is not None and now - s["last_ok"] > max(86400, r["min_gap"] * 3)
-            out.append({**{k: v for k, v in r.items() if k != "quota"}, "verified": VERIFIED, "used": used, "quota": n, "last_ok": s["last_ok"], "last_try": s["last_try"], "next_ok": max(s["next_ok"], (s["last_ok"] or 0) + r["min_gap"]) or None, "error": s["error"],
+            out.append({**{k: v for k, v in r.items() if k != "quota"}, "used": used, "quota": n, "last_ok": s["last_ok"], "http_ms": s.get("http_ms"), "last_try": s["last_try"], "next_ok": max(s["next_ok"], (s["last_ok"] or 0) + r["min_gap"]) or None, "error": s["error"],
                         "stopped": s["stopped"], "stale": old, "status": "HORS LIGNE" if s["stopped"] or (s["error"] and not s["last_ok"]) else "NON VÉRIFIÉ" if not s["last_ok"] else r["kind"]})
         return out
 
@@ -342,10 +250,3 @@ def sync(fetcher: Fetcher, store, years=2, only=None) -> list[dict]:
     step("fed_monetary", rss("fed_monetary")); step("fed_speeches", rss("fed_speeches"))
     step("bls_api", bls); step("bls_ics", ics); step("bls_rss", rss("bls_rss"))
     return rep
-
-
-def curve_metrics(store) -> dict:
-    """Écart 10-2 ans en points de base et compensation d'inflation approchée, à dates communes seulement."""
-    g = lambda k: {r["period"]: r["value"] for r in store.series_get(k)}
-    a, b, r = g("UST10Y"), g("UST2Y"), g("TIPS10Y")
-    return {"spread_10_2_bp": [{"period": d, "value": round(100 * (a[d] - b[d]), 1)} for d in sorted(a.keys() & b.keys())], "breakeven_10": [{"period": d, "value": round(a[d] - r[d], 2)} for d in sorted(a.keys() & r.keys())]}

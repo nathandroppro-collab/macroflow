@@ -15,7 +15,7 @@ const [, , BASE, OUT] = process.argv;
   await p.goto(BASE);
   await p.getByRole("button", { name: /Explorer la démo/ }).click();
   await p.locator(".tile .hz").nth(5).waitFor();
-  assert.equal(await p.locator(".tile .hz").count(), 6); assert.equal(await p.getByText("DÉMO FICTIVE").count(), 1);
+  assert.equal(await p.locator(".tile .hz").count(), 6); assert.equal(await p.locator(".badge", { hasText: "DÉMO FICTIVE" }).count(), 1);
   assert.equal(await p.locator(".tiles").getByText("%", { exact: false }).filter({ hasText: /\d+ %\/100/ }).count(), 0);
   ok("un clic : trois actifs, deux horizons"); await shot("1-analyse");
   await p.locator(".tile .hz").first().click(); assert.equal(await p.locator(".drawer .card").count(), 6);

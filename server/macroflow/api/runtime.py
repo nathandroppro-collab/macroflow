@@ -4,24 +4,28 @@ Le fil de décision ne fait ni HTTP, ni base analytique, ni appel macro distant.
 """
 from __future__ import annotations
 import threading, time, uuid
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
+from dataclasses import replace
 from datetime import date
 from ..config import effective, digest
 from ..instruments import ROOTS, SPECS
-from ..timeutil import MIN, SEC, at, hm, iso, ny_date, from_us, NY, to_us
+from ..timeutil import MIN, SEC, at, hm, ny_date
 from ..engine.core import Engine, GRACE
 from ..engine import factory as F
-from ..macro.model import MacroBook
-from ..adapters.scenarios import SCENARIOS, macro_demo
+from ..macro_calendar.model import MacroBook
+from ..adapters.scenarios import SCENARIOS, INCIDENTS, macro_demo, inject
 from ..adapters.synthetic import DEMO_DAY
 from ..analysis.scoring import outcome
 from ..indicators import core as I
+from ..portfolio.trade import split_lots
+from ..config import Eff
 
+RECV = lambda e: e[0]
 MODES = {"demo": "Démo", "replay": "Replay", "paper": "Simulation continue"}
 
 
 class Runtime:
-    def __init__(self, mode, db, common, meter, datasets):
+    def __init__(self, mode, db, common, meter, datasets, prep=None):
         self.mode, self.db, self.common, self.meter, self.datasets = mode, db, common, meter, datasets
         self.lock = threading.RLock()
         self.wake = threading.Event()
@@ -37,32 +41,43 @@ class Runtime:
         self.stop_flag = False
         self.tail = None
         self.error = None
-        self.prep = {"state": "vide", "progress": 0.0, "seconds": None}
+        self.prep = prep if prep is not None else {}
+        self.prep.update(state="vide", progress=0.0, seconds=None, cache=None, sessions=0)
+        self.alerts = 0                          # incrémenté à chaque changement critique : réveille l'affichage
+        self.prev_label = None
+        self._behind = None
         self.thread = threading.Thread(target=self._loop, name=f"moteur-{mode}", daemon=True)
         self.thread.start()
 
     # --- source ---------------------------------------------------------------------------------
     def load(self, src: dict, resume: dict | None = None):
-        """src : {type: scenario|dataset|tail, key, day, seed}."""
+        """src : {type: scenario|dataset|tail, key, day, seed}. Un changement de source ouvre une nouvelle séquence."""
+        doc = resume["doc"] if resume else self.common.config()["doc"]
+        t0 = time.perf_counter()
+        self.prep.update(state="préparation", progress=0.0, seconds=None, cache=F.warm_status(doc) if src["type"] == "scenario" else "lecture du jeu importé")
+        if src["type"] == "scenario":            # long calcul hors verrou : l'écran courant reste servi
+            F.warm_states(doc, progress=lambda p: self.prep.__setitem__("progress", round(p, 3)))
         with self.lock:
             self.playing = False
-            t0 = time.perf_counter()
-            self.prep = {"state": "préparation", "progress": 0.0, "seconds": None}
+            if self.src:
+                self.prev_label = self.badge()["text"]
             self.src = dict(src)
             self.run = resume["run"] if resume else f"{self.mode}-{src.get('key')}-{uuid.uuid4().hex[:6]}"
-            self.doc = resume["doc"] if resume else self.common.config()["doc"]
+            self.doc = doc
             self.cmds = []
             self.tail, self.error = None, None
             self._fresh()
-            cold = time.perf_counter() - t0
-            start = self._start_time()
-            self._run_to(resume["now"] if resume else start, resume["cmds"] if resume else [])
+            if self.tail:
+                self._catch_up(resume)
+            else:
+                self._run_to(resume["now"] if resume else self._start_time(), resume["cmds"] if resume else [])
             self.speed = 1.0
             self.saved_n = self.saved_closed = 0
             self.pending_outcomes = [a for a in self.db.analyses(100) if a["run"] == self.run and any(r["outcome"] is None and r["band"] for r in a["rows"])]
-            self.prep = {"state": "prêt", "progress": 1.0, "seconds": round(cold, 2)}
+            self.prep.update(state="prêt", progress=1.0, seconds=round(time.perf_counter() - t0, 2), sessions=max((len(x.sessions) for x in self.eng.states.values()), default=0))
             self.persist(True)
             self.rev += 1
+            self.alerts += 1
 
     def _start_time(self):
         s = self.src
@@ -73,44 +88,96 @@ class Runtime:
             return min(x.start for x in w)
         return int(time.time() * SEC)
 
+    # --- préparation des états ------------------------------------------------------------------
+    def _dataset(self, key, day=None):
+        """Contrats actifs, calendrier et séances antérieures d'un jeu importé."""
+        ds, pl = self.datasets, self.datasets.plan(key)
+        cal, _ = ds.calendar(key)
+        if not pl["days"]:
+            raise ValueError("Aucune séance exploitable dans ce jeu")
+        d = date.fromisoformat(day) if day else pl["days"][-1]
+        return ds.meta(key), pl, cal, d
+
+    def _warm(self, doc):
+        s = self.src
+        if s["type"] == "scenario" or s["type"] == "tail" and s.get("fictive"):
+            return F.warm_states(doc)
+        from ..backtest.runner import warm_from_dataset
+        key, view = (s["key"], s.get("view", "observed")) if s["type"] == "dataset" else (s.get("reference"), "observed")
+        if not key:                              # fichier continu sans séances de référence : aucun préchauffage inventé
+            z = F.InstrumentState
+            return {r: z(SPECS[r], effective(doc, r), s.get("contracts", {}).get(r, r)) for r in ROOTS}
+        meta, pl, cal, day = self._dataset(key, s.get("day"))
+        if s["type"] == "tail":
+            act, past = {r: m[max(m)] for r, m in pl["contracts"].items()}, pl["days"][-30:]
+        else:
+            act, past = {r: m[day] for r, m in pl["contracts"].items() if day in m}, [d for d in pl["days"] if d < day][-30:]
+        if not act:
+            raise ValueError("Aucun contrat exploitable ce jour-là")
+        return {r: warm_from_dataset(self.datasets, key, r, act[r], past, doc, cal, view) for r in ROOTS if r in act}
+
+    def _rebuild(self, doc, t):
+        """Agrégats de marché recalculés avec d'autres réglages, depuis les mêmes événements reçus avant t."""
+        st = self._warm(doc)
+        for r, x in st.items():
+            x.log_ticks, x.event_time = True, self.eng.states[r].event_time
+        e = Engine(doc, st, self.eng.calendar, trading=False, record=False, run_id="recalcul")
+        for ev in self.ev[:bisect_left(self.ev, t, key=RECV)]:
+            e.process(ev)
+        e.advance(t)
+        return st
+
+    def _public_messages(self):
+        """Calendrier public ou importé, pour une lecture au présent seulement. Chaque message garde son heure de réception."""
+        out = []
+        for e in self.common.calendar():
+            if e.get("precision") == "jour" or e["kind"] == "low":
+                continue
+            t = int(e["received"] * SEC)
+            out.append((t, e["uid"], "schedule", {k: e.get(k) for k in ("family", "title", "kind", "unit", "transform", "period", "scheduled", "link", "source", "prev_initial") if e.get(k) is not None}))
+            if e.get("consensus") is not None:
+                out.append((max(t, e["consensus_at"]), e["uid"], "consensus", {"value": e["consensus"], "label": e.get("consensus_label", "estimation personnelle")}))
+        return out
+
     def _fresh(self):
         """Reconstruit le moteur à l'état de préchauffage. Les séances passées sont partagées et immuables."""
         s = self.src
         kw = dict(mode=self.mode, run_id=self.run, policy="auto")
-        prog = lambda p: self.prep.__setitem__("progress", round(p, 3))
+        st = self._warm(self.doc)
         if s["type"] == "scenario":
-            sc = SCENARIOS[s["key"]]
-            st = F.warm_states(self.doc, progress=prog)
-            self.ev = F.scenario_events(s["key"], self.doc, st)
-            self.eng = Engine(self.doc, st, F.CAL, macro=MacroBook(sc.macro or macro_demo()), **kw)
+            self.ev = F.scenario_events(s["key"])
+            self.eng = Engine(self.doc, st, F.CAL, macro=MacroBook(SCENARIOS[s["key"]].macro or macro_demo()), **kw)
             self.day, self.fictive = DEMO_DAY, True
         elif s["type"] == "dataset":
-            from ..backtest.runner import warm_from_dataset
-            ds, pl = self.datasets, self.datasets.plan(s["key"])
-            cal, _ = ds.calendar(s["key"])
-            self.day = date.fromisoformat(s["day"]) if s.get("day") else pl["days"][-1]
-            act = {r: m[self.day] for r, m in pl["contracts"].items() if self.day in m}
-            if not act:
-                raise ValueError("Aucun contrat exploitable ce jour-là")
-            st = {r: warm_from_dataset(ds, s["key"], r, act[r], [d for d in pl["days"] if d < self.day][-30:], self.doc, cal) for r in ROOTS if r in act}
+            meta, pl, cal, self.day = self._dataset(s["key"], s.get("day"))
+            act = {r: x.contract_id for r, x in st.items()}
             ws = [cal.window(self.day, effective(self.doc, r)) for r in act]
-            self.ev = ds.events(s["key"], act, min(w.start for w in ws) - 90 * MIN, max(w.end for w in ws) + 10 * MIN)
-            meta = ds.meta(s["key"])
-            self.eng = Engine(self.doc, st, cal, macro=MacroBook([tuple(m) for m in meta.get("macro_messages") or []]), block_auto=pl["block"], **kw)
+            self.ev = self.datasets.events(s["key"], act, min(w.start for w in ws) - 90 * MIN, max(w.end for w in ws) + 10 * MIN, s.get("view", "observed"))
+            if not self.ev:
+                raise ValueError("Aucun événement dans la fenêtre de cette séance")
+            msgs = [tuple(m) for m in meta.get("macro_messages") or []]
             self.fictive = bool(meta.get("fictive"))
+            self.eng = Engine(self.doc, st, cal, macro=MacroBook(msgs), block_auto=pl["block"], macro_known=bool(msgs) or self.fictive, **kw)
         else:
-            from ..adapters.files import Tail
-            st = F.warm_states(self.doc) if s.get("fictive") else {r: F.warm_states(self.doc, 1)[r].__class__(SPECS[r], effective(self.doc, r), s.get("contracts", {}).get(r, r)) for r in ROOTS}
+            from ..market_local.tail import Tail
             self.ev = []
             self.tail = Tail(s["path"], s.get("offset", 0))
-            self.eng = Engine(self.doc, st, F.CAL, macro=MacroBook([]), block_auto={} if s.get("fictive") else {r: "Flux de fichier sans référentiel d'échéance vérifié" for r in ROOTS}, **kw)
-            self.day, self.fictive = ny_date(int(time.time() * SEC)), bool(s.get("fictive"))
+            self.fictive, block = bool(s.get("fictive")), {}
+            if not self.fictive:
+                block = self._dataset(s["reference"])[1]["block"] if s.get("reference") else {r: "Fichier sans séances de référence ni référentiel d'échéance : analyse seule" for r in ROOTS}
+            pub = [] if self.fictive else self._public_messages()
+            self.eng = Engine(self.doc, st, F.CAL, macro=MacroBook(pub), block_auto=block, macro_known=self.fictive or bool(pub), **kw)
+            self.day = ny_date(int(time.time() * SEC))
+            self._wall, self._mono = time.time(), time.monotonic()
         for x in self.eng.states.values():
             x.log_ticks = True
+        self.eng.market_rebuilder = None if self.tail else self._rebuild
         self.eng.hooks.append(self._on_minute)
         self.i = 0
         self.t0 = self.ev[0][0] if self.ev else int(time.time() * SEC)
         self.t1 = self.ev[-1][0] if self.ev else self.t0
+        self.eng.now = self.t0 - 1
+        self.eng.log("FLUX", None, f"Source : {self.badge()['text']}" + (f" (précédente : {self.prev_label})" if self.prev_label else ""), source=s)
 
     # --- avance ---------------------------------------------------------------------------------
     def _run_to(self, t, cmds=()):
@@ -119,15 +186,28 @@ class Runtime:
             if c[0] > t:
                 break
             self._to(c[0])
-            self.eng.command(c[1], **c[2])
+            self._do(c[1], c[2])
             self.cmds.append(c)
         self._to(t)
 
-    def _to(self, t, stop=None):
+    def _do(self, name, kw):
+        if name != "incident":
+            return self.eng.command(name, **kw)
+        self.ev = inject(self.ev, self.i, self.eng.now, kw["root"], kw["kind"], kw.get("seconds", 60), kw.get("ticks", 4))
+        self.t1 = self.ev[-1][0]
+        self.eng.log("FLUX", kw["root"], f"Incident simulé : {INCIDENTS[kw['kind']].lower()}" + (f", {kw.get('seconds', 60)} s" if kw["kind"] != "saut" else f", {kw.get('ticks', 4):+d} ticks"))
+        return True, "Incident programmé"
+
+    def _to(self, t, stop=None, measure=False):
         e, ev, i, n = self.eng, self.ev, self.i, len(self.ev)
-        p = e.process
+        p, pc = e.process, time.perf_counter
         while i < n and ev[i][0] <= t:
-            p(ev[i])
+            if measure and not i & 15:           # un événement sur seize est chronométré, par actif
+                a = pc()
+                p(ev[i])
+                self.meter.add(f"calcul:{ev[i][2]}", (pc() - a) * 1000, 16)
+            else:
+                p(ev[i])
             i += 1
             if stop and stop():
                 self.i = i
@@ -210,7 +290,8 @@ class Runtime:
                     else:
                         target = self._s0 + int((a - self._w0) * self.speed * SEC)
                         # tranche bornée : l'interface et les commandes gardent la main à grande vitesse
-                        self._to(min(target, self.eng.now + 20 * SEC if self.speed > 50 else target, self.t1))
+                        self._to(min(target, self.eng.now + 20 * SEC if self.speed > 50 else target, self.t1), measure=True)
+                        self._queue(bisect_right(self.ev, min(target, self.t1), key=RECV) - self.i)
                         if self.eng.now < target - 30 * SEC * max(1, self.speed / 20):
                             self._w0, self._s0 = a, self.eng.now
                         if self.eng.now >= self.t1:
@@ -229,24 +310,74 @@ class Runtime:
                     import traceback; traceback.print_exc()
             time.sleep(max(.002, .015 - (time.perf_counter() - a)))
 
+    def _queue(self, n):
+        """Profondeur de file et temps de rattrapage."""
+        self.meter.add("file_attente", n)
+        if n > 0 and self._behind is None:
+            self._behind = time.perf_counter()
+        elif n == 0 and self._behind is not None:
+            self.meter.add("rattrapage_ms", (time.perf_counter() - self._behind) * 1000)
+            self._behind = None
+
     def _poll_tail(self):
-        now = int(time.time() * SEC)
-        for e in self.tail.poll():
-            self.meter.add(f"evenement_serveur_ms:{e[2]}", (now - e[3]) / 1000)
-            self.eng.process((max(now, self.eng.now),) + e[1:])
+        w, m = time.time(), time.monotonic()
+        jump = (w - self._wall) - (m - self._mono)
+        self._wall, self._mono = w, m
+        if abs(jump) > 1:                        # horloge murale déplacée : durées incomparables, entrées bloquées
+            for r, st in self.eng.states.items():
+                st.status = "gap"
+                self.eng._cancel_intents(r, "saut d'horloge")
+            self.eng.log("FLUX", None, f"Saut d'horloge de {jump:+.1f} s : entrées bloquées jusqu'à resynchronisation")
+        now = max(int(w * SEC), self.eng.now)
+        a = time.perf_counter()
+        L = self.tail.poll()
+        if L:
+            self.meter.add("decodage_ms", (time.perf_counter() - a) * 1000 / len(L), len(L))
+        for e in L:
+            self.meter.add(f"evenement_serveur:{e[2]}", max(0.0, (now - e[3]) / 1000))
+            if e[0] != e[3]:
+                self.meter.add(f"fournisseur_serveur:{e[2]}", max(0.0, (now - e[0]) / 1000))
+            a = time.perf_counter()
+            self.eng.process((now,) + e[1:])     # l'heure de réception est celle de la lecture sur ce poste
+            self.meter.add(f"calcul:{e[2]}", (time.perf_counter() - a) * 1000)
+        self._queue(-(-self.tail.backlog // 64))
         self.eng.advance(now)
         self.t1 = now
 
+    def _catch_up(self, ck=None):
+        """Lit le contenu déjà présent dans le fichier, sans aucune décision. Avec un point de contrôle, recharge aussi le portefeuille."""
+        off, eng, T = ck.get("offset") if ck else None, self.eng, self.tail
+        e = Engine(self.doc, eng.states, eng.calendar, trading=False, record=False, run_id="rattrapage")
+        T.offset, T.buf = 0, b""
+        while off is None or T.checkpoint < off:
+            was = T.offset
+            for x in T.poll(1 << 20 if off is None else min(1 << 20, max(1, off - T.offset))):
+                e.process((max(x[0], e.now),) + x[1:])
+            if T.offset == was:                  # fin du fichier
+                break
+        for r, st in eng.states.items():
+            st.cfg = eng.cfg[r]
+        eng.seq, eng.seen = e.seq, e.seen
+        if not ck:
+            return
+        S = ck["snapshot"]
+        pb = eng.restore(S, [t for t in self.db.trades(self.run) if t["trade_id"] in set(S["closed"])])
+        eng.paused = True
+        eng.log("ETAT", None, "Reprise au dernier point de contrôle, bot en pause" if not pb else "Reprise bloquée : " + " ; ".join(pb))
+
     # --- commandes ------------------------------------------------------------------------------
     def command(self, name, **kw):
+        if name == "config" and self.src.get("type") == "scenario":
+            F.warm_states(kw["doc"])             # recalcul éventuel hors verrou ; l'application attend la prochaine minute close
+        if name == "incident" and (not self.fictive or self.tail):
+            raise ValueError("Un incident ne se simule que sur un scénario ou un jeu fictif")
         with self.lock:
-            ok, msg = self.eng.command(name, **kw)
-            if name in ("kill", "pause", "resume", "start", "policy", "confirm", "reconcile", "config", "macro", "comment"):
-                self.cmds.append((self.eng.now, name, kw))
-            if name == "config":
-                self.doc_live = kw["doc"]
+            t = self.eng.now
+            ok, msg = self._do(name, kw)
+            self.cmds.append((t, name, kw))
             self.persist(True)
             self.rev += 1
+            self.alerts += 1
         self.wake.set()
         return ok, msg
 
@@ -273,6 +404,8 @@ class Runtime:
     def persist(self, force=False):
         e = self.eng
         if len(e.journal) > self.saved_n:
+            if any(j["type"] in ("RISQUE", "FLUX", "MACRO", "ALERTE") for j in e.journal[self.saved_n:]):
+                self.alerts += 1
             self.db.journal_add(self.run, e.journal[self.saved_n:])
             self.saved_n = len(e.journal)
             force = True
@@ -285,12 +418,14 @@ class Runtime:
     def resume(self) -> bool:
         """Reprise après arrêt : relecture déterministe puis comparaison compte, positions et protections."""
         ck = self.db.get("checkpoint")
-        if not ck or ck["src"]["type"] == "tail":
+        if not ck:
             return False
         try:
-            self.load(ck["src"], {"run": ck["run"], "now": ck["now"], "cmds": [(a, b, c) for a, b, c in ck["cmds"]], "doc": ck["doc"]})
+            self.load(ck["src"], {**ck, "cmds": [(a, b, c) for a, b, c in ck["cmds"]]})
         except Exception:
             return False
+        if self.tail:
+            return True
         S, N = ck["snapshot"], self.eng.snapshot()
         key = lambda s: (s["closed_net"], sorted((t["trade_id"], t["open_qty"], t["stop"]) for t in s["trades"]), sorted((o["order_id"], o["rem"]) for o in s["orders"]), s["risk"]["entries"], s["risk"]["locked"])
         if key(S) != key(N):
@@ -323,7 +458,8 @@ class Runtime:
             L.append(("VWAP", vw[0]))
         nl = min(L, key=lambda x: abs(x[1] - st.last)) if L and st.last is not None else None
         state, why = e.decision_state(r)
-        return {"inst": r, "name": sp.name, "contract": st.contract_id, "last": P(st.last), "bid": P(st.bid), "ask": P(st.ask), "bid_size": st.bsz, "ask_size": st.asz, "spread": st.spread, "change": P(st.last - pc) if pc is not None and st.last is not None else None,
+        tr = next((x for x in e.trades.values() if x.inst == r and x.entry_qty), None)
+        return {"inst": r, "name": sp.name, "group": sp.group, "exposure": None if tr is None else {"side": tr.side, "qty": tr.open_qty, "risk": round(tr.risk_cents * tr.open_qty / tr.entry_qty)}, "contract": st.contract_id, "last": P(st.last), "bid": P(st.bid), "ask": P(st.ask), "bid_size": st.bsz, "ask_size": st.asz, "spread": st.spread, "change": P(st.last - pc) if pc is not None and st.last is not None else None,
                 "change_pct": round(100 * (st.last / pc - 1), 3) if pc and st.last else None, "vwap": P(vw[0]), "sigma": P(vw[1]), "slope": None if not b5 or b5.S is None else round(b5.S, 3), "level": None if not nl else {"name": nl[0], "price": P(nl[1]), "ticks": round(nl[1] - st.last, 1)},
                 "d3": None if not m or m.d3 is None else round(m.d3, 3), "rvol": None if not m or m.rvol is None else round(m.rvol, 2), "rvol_cum": None if not m or m.rvol_cum is None else round(m.rvol_cum, 2), "atr1": P(st.atr[1].value), "atr5": P(st.atr[5].value),
                 "cvd": None if not m or m.cvd is None else m.cvd + ((acc.buy - acc.sell) if acc and acc.buy is not None else 0), "coverage": None if not m else round(m.cov or 0, 1), "feed": st.status, "updated": st.last_recv, "quote_time": st.q_recv,
@@ -350,18 +486,56 @@ class Runtime:
             return {"mode": self.mode, "mode_label": MODES[self.mode], "run": self.run, "source": self.src, "badge": self.badge(), "fictive": self.fictive, "title": SCENARIOS[self.src["key"]].title if self.src.get("type") == "scenario" else self.src.get("key"),
                     "now": e.now, "t0": self.t0, "t1": self.t1, "day": str(self.day), "playing": self.playing, "speed": self.speed, "bot": {"running": e.running, "paused": e.paused, "killed": e.killed, "policy": e.policy, "status": "ARRÊT D'URGENCE" if e.killed else "NON DÉMARRÉ" if not e.running else "PAUSE" if e.paused else "ACTIF"},
                     "equity": eq, "start_equity": e.start_equity, "day_pnl": eq - S.day_start_equity, "realized": e.closed_net, "risk": {"open": round(e.open_risk()), "reserved": round(sum(r["cents"] for r in S.reservations.values())), "daily_limit": round(e.risk.daily_limit), "locked": S.locked, "reason": S.lock_reason,
-                    "entries": S.entries, "max_entries": e.risk.g.max_entries_day, "losses": S.consec_losses, "budget": round(max(0, e.risk.budget(eq, e.open_risk())["budget"]))}, "insts": {r: self.inst_state(r) for r in e.states}, "positions": pos,
+                    "entries": S.entries, "max_entries": e.risk.g.max_entries_day, "losses": S.consec_losses, "budget": round(max(0, e.risk.budget(eq, e.open_risk())["budget"]))}, "insts": {r: self.inst_state(r) for r in e.states}, "positions": pos, "macro_known": e.macro_known,
                     "orders": [{"order_id": o.order_id, "inst": o.inst, "role": o.role, "type": o.typ, "side": o.side, "qty": o.qty, "rem": o.rem, "price": P(o.inst, o.px), "status": o.status, "expires": o.t_expire, "trade_id": o.trade_id} for w in e.broker.work.values() for o in w],
                     "proposals": [{"signal_id": k, "inst": p["inst"], "side": p["signal"].side, "qty": p["signal"].qty, "trigger": P(p["inst"], p["signal"].trigger), "stop": P(p["inst"], p["signal"].stop), "expires": p["expires"]} for k, p in e.proposals.items()],
                     "journal_n": len(e.journal), "closed_n": len(e.closed), "config": e.version, "prep": self.prep, "error": self.error, "incomplete": e.incomplete}
 
+    def _plan(self, r):
+        """Ordre ou position en cours : risque, contrats, distance au stop et plan de sortie."""
+        e, sp = self.eng, SPECS[r]
+        P = lambda x: None if x is None else round(x * sp.tick, 4)
+        for t in e.trades.values():
+            if t.inst == r and t.entry_qty:
+                return {"kind": "position", "qty": t.entry_qty, "risk": t.risk_cents, "stop": P(t.stop0), "stop_points": P(t.r_ticks), "entry": P(t.avg), "mode": t.mode, "label": t.label, "config": t.config,
+                        "lots": [[a, b, c, P(t.target(b))] for a, b, c in split_lots(t.mode, t.entry_qty, Eff(t.rules))]}
+        for x in e.intents.values():
+            if x["inst"] == r:
+                s, c = x["signal"], e.cfg[r]
+                m = e.exit_mode or c.exit_mode
+                return {"kind": "ordre", "qty": s.qty, "risk": x["cents"], "stop": P(s.stop), "stop_points": P(s.dist), "entry": P(s.trigger), "mode": m, "label": "", "config": e.version, "lots": [[a, b, k, P(s.trigger + s.side * b * s.dist)] for a, b, k in split_lots(m, s.qty, c)]}
+        return None
+
+    def _info(self, r):
+        """Mesures facultatives : elles éclairent la lecture et ne bloquent rien."""
+        e = self.eng
+        st, c = e.states[r], e.cfg[r]
+        s = st.cur
+        if s is None or not s.minutes:
+            return []
+        m, sp = s.minutes[-1], SPECS[r]
+        f = lambda x, n=2: "N/D" if x is None else f"{x:.{n}f}"
+        wk = st.week_vwap()[0]
+        dv = st.divergences()
+        ab = next((x for x in reversed(s.minutes[-3:]) if x.ab_cand), None)
+        L = [("VWAP hebdomadaire", "N/D" if wk is None else f"prix {'au-dessus' if m.c > wk else 'au-dessous'}, {sp.price(wk):.2f}"),
+             ("RVOL cumulé, pour la continuation", f"{f(m.rvol_cum)} pour {c.rvol_cum_min:.2f}"),
+             ("Dernière divergence du CVD", f"{dv[-1]['sens']}, confirmée à {hm(dv[-1]['confirmed_at'])}" if dv else "aucune"),
+             ("Absorption", "aucune" if ab is None else f"{'achat' if ab.ab_cand > 0 else 'vente'} possible à {hm(ab.start)}" + ("" if ab is m else ", non confirmée" if not s.minutes[ab.slot + 1].ab_conf else ", confirmée"))]
+        return [{"label": a, "value": b} for a, b in L]
+
     def conditions(self, r):
-        """« Pourquoi le bot attend-il ? » : contexte, contrôles obligatoires, portefeuille."""
+        """« Pourquoi le bot attend-il ? » : contexte, contrôles obligatoires, portefeuille et mesures facultatives."""
         with self.lock:
             e = self.eng
             busy = [x.inst for x in e.trades.values()], [x["inst"] for x in e.intents.values()]
             s, why = e.decision_state(r)
-            return {"inst": r, "t": e.now, "state": s, "why": why, "side": e.strat.view_side[r], "setup": e.strat.conds[r], "gates": e.gates(r), "risk": e.risk.blocks(r, e.now, *busy), "budget": e.risk.budget(e.equity(), e.open_risk()), "config": e.version,
+            seen = e.cond_since[r]
+
+            def dated(L, at=None):               # dernière transition observée à la clôture d'une minute, et heure de la mesure
+                return [{**c, "since": seen[c["key"]][1] if c["key"] in seen and seen[c["key"]][0] == c["ok"] else None, "at": at or e.now} for c in L]
+            return {"inst": r, "t": e.now, "state": s, "why": why, "side": e.strat.view_side[r], "setup": dated(e.strat.conds[r], e.cond_at[r]), "gates": dated(e.gates(r)), "risk": dated(e.risk.blocks(r, e.now, *busy)), "info": self._info(r), "plan": self._plan(r),
+                    "budget": e.risk.budget(e.equity(), e.open_risk()), "config": e.version,
                     "last_transition": next(({"t": j["t"], "msg": j["msg"]} for j in reversed(e.journal) if j["inst"] == r and j["type"] in ("ETAT", "REFUS", "SIGNAL", "MACRO")), None)}
 
     def chart(self, r, tf=1, n=420):
@@ -379,16 +553,15 @@ class Runtime:
                 allm = [m for s in ses for m in s.minutes][-n:]
                 off = len(atr) - len(allm)
                 for i, m in enumerate(allm):
-                    rows.append([m.start, P(m.o), P(m.h), P(m.l), P(m.c), m.v, P(m.vwap), P(m.sigma), m.cvd, m.delta, R(m.rvol), R(m.rvol_cum), P(atr[off + i]) if off + i >= 0 else None, R(m.d3), 1 if m.stk_b else -1 if m.stk_s else 0, m.ab_cand, m.ab_conf, int(m.empty)])
+                    rows.append([m.start, P(m.o), P(m.h), P(m.l), P(m.c), m.v, P(m.vwap), P(m.sigma), m.cvd, m.delta, R(m.rvol), R(m.rvol_cum), P(atr[off + i]) if off + i >= 0 else None, R(m.d3), 1 if m.stk_b else -1 if m.stk_s else 0, m.ab_cand, m.ab_conf, int(m.empty), None if m.cvd is None else m.cvd - m.delta + m.dh, None if m.cvd is None else m.cvd - m.delta + m.dl])
             else:
-                mm = {}
-                for s in ses:
-                    for m in s.minutes:
-                        mm[m.end] = m
+                mm = {m.end: m for s in ses for m in s.minutes}
                 days = {s.day for s in ses}
                 for b in [b for b in st.bars[tf] if b.ses in days][-n:]:
                     m = mm.get(b.end)
-                    rows.append([b.start, P(b.o), P(b.h), P(b.l), P(b.c), b.v, P(b.vwap), P(m.sigma) if m else None, m.cvd if m else None, b.delta, R(b.rvol), R(m.rvol_cum) if m else None, P(b.atr), R(m.d3) if m else None, 0, 0, 0, 0])
+                    inner = [mm[k] for k in range(b.start + MIN, b.end + 1, MIN) if k in mm]
+                    cv = [(x.cvd - x.delta + x.dh, x.cvd - x.delta + x.dl) for x in inner if x.cvd is not None]
+                    rows.append([b.start, P(b.o), P(b.h), P(b.l), P(b.c), b.v, P(b.vwap), P(m.sigma) if m else None, m.cvd if m else None, b.delta, R(b.rvol), R(m.rvol_cum) if m else None, P(b.atr), R(m.d3) if m else None, 0, 0, 0, 0, max((x[0] for x in cv), default=None), min((x[1] for x in cv), default=None)])
             k = c.profile_row_ticks
             prof = lambda px: [[P(p), v] for p, v in sorted(I.rows_of(px, k).items())] if px else []
             lv = lambda L: None if not L else {"poc": P(L["poc_mid"]), "poc_lo": P(L["poc"]), "poc_hi": P(L["poc_hi"]), "vah": P(L["vah"]), "val": P(L["val"])}

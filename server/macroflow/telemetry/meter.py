@@ -17,15 +17,24 @@ class Meter:
         self.d: dict[str, deque] = {}
         self.keep, self.cap = keep_s, cap
         self.count: dict[str, int] = {}
-        self.t0 = time.monotonic()
+        self.wall0, self.mono0 = time.time(), time.monotonic()
 
-    def add(self, key, ms, n=1):
+    def add(self, key, value, n=1):
+        """value : mesure (ms ou nombre) ; n : événements représentés par cette mesure, pour le débit."""
         q = self.d.get(key)
         if q is None:
             q = self.d[key] = deque(maxlen=self.cap)
-        q.append((time.monotonic(), ms))
+        q.append((time.monotonic(), value, n))
         self.count[key] = self.count.get(key, 0) + n
 
     def view(self, window=60):
         now = time.monotonic()
-        return {k: {**quantiles([v for t, v in list(q) if t > now - window]), "total": self.count.get(k, 0)} for k, q in self.d.items()}
+        out = {}
+        for k, q in list(self.d.items()):
+            w = [x for x in list(q) if x[0] > now - window]
+            out[k] = {**quantiles([v for _, v, _ in w]), "total": self.count.get(k, 0), "rate": round(sum(n for *_, n in w) / window, 1)}
+        return out
+
+    def drift_ms(self):
+        """Écart entre l'horloge murale et l'horloge monotone depuis le démarrage."""
+        return round(((time.time() - self.wall0) - (time.monotonic() - self.mono0)) * 1000, 2)

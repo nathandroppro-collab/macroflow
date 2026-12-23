@@ -1,6 +1,7 @@
 """Import local CSV / Parquet : détection des colonnes, fuseau, contrôle ligne par ligne, stockage Parquet versionné."""
 from __future__ import annotations
 import csv, io, json, re, shutil, time, uuid
+from collections import OrderedDict
 from datetime import datetime, date, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -88,6 +89,7 @@ def parse(path: Path, kind: str, mapping: dict, tz: str = "UTC", limit: int | No
     g = lambda r, f: r.get(mapping.get(f)) if mapping.get(f) else None
     out: dict[str, list] = {}
     errs, nerr, n, prev, warn = [], 0, 0, {}, {}
+    pos: dict = {}                      # (symbole, trade_id) -> position de la version d'origine
     W = lambda k: warn.__setitem__(k, warn.get(k, 0) + 1)
     seen = set()
 
@@ -151,17 +153,31 @@ def parse(path: Path, kind: str, mapping: dict, tz: str = "UTC", limit: int | No
                     if q <= 0 or q != int(q):
                         raise ValueError(f"quantité {q:g} invalide (entier positif attendu)")
                     fl = str(g(r, "flags") or "").upper()
-                    if "CANCEL" in fl:
-                        W("transaction annulée ignorée"); continue
+                    tid = str(g(r, "trade_id") or "")
+                    old = pos.get((sym, tid)) if tid else None
+                    if "CANCEL" in fl:                       # la vue observée garde la transaction, la vue corrigée l'écarte
+                        if old is None:
+                            W("annulation sans transaction d'origine, ignorée")
+                        else:
+                            out["view"][old] = 1; W("transaction annulée : retirée de la seule vue corrigée")
+                        continue
                     sd = str(g(r, "aggressor_side") or "").strip().upper()
                     if sd not in SIDES:
                         raise ValueError(f"agresseur « {sd} » inconnu : BUY, SELL ou UNKNOWN attendu ; traduisez d'abord les codes de la source")
-                    tid = str(g(r, "trade_id") or "")
+                    if "CORR" in fl:
+                        if old is None:
+                            W("correction sans transaction d'origine, ignorée"); continue
+                        out["view"][old] = 1
+                        push(root=root, contract=sym, t=out["t"][old], recv=out["recv"][old], seq=out["seq"][old], price=px("price"), qty=int(q), side=SIDES[sd], tid=f"{tid}#c{line}", view=2)
+                        W("transaction corrigée : vue observée et vue corrigée conservées")
+                        continue
                     if tid:
                         if (sym, tid) in seen:
                             W("doublon écarté (trade_id)"); continue
                         seen.add((sym, tid))
-                    push(root=root, contract=sym, t=t, recv=rc if rc is not None else t + LAT, seq=sq, price=px("price"), qty=int(q), side=SIDES[sd], tid=tid or f"L{line}", sec="CORR" in fl)
+                    push(root=root, contract=sym, t=t, recv=rc if rc is not None else t + LAT, seq=sq, price=px("price"), qty=int(q), side=SIDES[sd], tid=tid or f"L{line}", view=0)
+                    if tid:
+                        pos[(sym, tid)] = len(out["view"]) - 1
                 if prev.get(sym, 0) > t:
                     W("ligne hors ordre chronologique, triée à la lecture")
                 prev[sym] = max(prev.get(sym, 0), t)
@@ -176,9 +192,14 @@ def parse(path: Path, kind: str, mapping: dict, tz: str = "UTC", limit: int | No
     if ok:
         ts = out["t"]
         rep.update(first=iso(min(ts)), last=iso(max(ts)), contracts=sorted(set(out["contract"])), roots=sorted(set(out["root"])))
+        rt = np.array(out["root"])
+        rep["by_root"] = {r: {"rows": int((rt == r).sum())} for r in rep["roots"]}
         if kind == "trades":
             v = np.array(out["qty"]); s = np.array(out["side"])
-            rep["signed_pct"] = round(100 * float(v[s != 0].sum()) / float(v.sum()), 2)
+            pct = lambda m: round(100 * float(v[m & (s != 0)].sum()) / float(v[m].sum()), 2)
+            rep["signed_pct"] = pct(np.ones(len(v), bool))
+            for r in rep["roots"]:
+                rep["by_root"][r]["signed_pct"] = pct(rt == r)
     return out, rep
 
 
@@ -192,9 +213,22 @@ def preview(path: Path, n=12):
     return {"columns": cols, "sample": smp, **detect(cols)}
 
 
+def classify_by_quotes(tt, tp, qt, qb, qa, max_age_us):
+    """Côté estimé d'après la dernière cotation reçue : achat à l'ask ou au-dessus, vente au bid ou en dessous, sinon 0."""
+    i = np.searchsorted(qt, tt, side="right") - 1
+    ok = i >= 0
+    j = np.maximum(i, 0)
+    ok &= (tt - qt[j]) <= max_age_us
+    return np.where(ok & (tp >= qa[j]), 1, np.where(ok & (tp <= qb[j]), -1, 0))
+
+
+VIEWS = {"observed": "(0, 1)", "corrected": "(0, 2)"}
+
+
 class Datasets:
     def __init__(self, base: Path):
         self.base = Path(base)
+        self._tk: OrderedDict = OrderedDict()
         self.base.mkdir(parents=True, exist_ok=True)
 
     def path(self, ds):
@@ -221,19 +255,74 @@ class Datasets:
         m.update({k: v for k, v in info.items() if v is not None})
         m["level"], m["capabilities"] = self._level(m)
         (d / "meta.json").write_text(json.dumps(m, ensure_ascii=False, indent=1), "utf-8")
-        self._cal = {}
         return m
 
     @staticmethod
     def _level(m):
-        f = m["files"]
-        tr = f.get("trades")
-        sg = min((x["report"].get("signed_pct", 0) for x in tr), default=0) if tr else 0
-        q = bool(f.get("quotes"))
-        lv = "A" if tr and sg >= 50 and q else "B" if tr and q else "B" if tr else "C"
-        cap = {"VWAP": "exact" if tr else "approché (HLC3)", "Volume Profile": "exact" if tr else "approximatif", "CVD": "exact" if tr and sg >= 50 else "estimable" if tr and q else "indisponible",
-               "Footprint": "exact" if tr and sg >= 50 else "estimable" if tr and q else "indisponible", "RVOL": "exact", "ATR": "exact", "Exécution simulée": "tick" if tr and q else "barre suivante (variante OHLCV)"}
-        return lv, cap
+        """Niveau global (le plus faible des actifs) et capacités par actif."""
+        f, per = m["files"], {}
+        for r in ROOTS:
+            g = lambda k: [x["report"]["by_root"][r] for x in f.get(k, []) if r in x["report"].get("by_root", {})]
+            tr, q, br = g("trades"), g("quotes"), g("bars")
+            if not (tr or br):
+                continue
+            sg = min((x["signed_pct"] for x in tr), default=0) >= 50 and m.get("signed_by_source", True)
+            per[r] = {"level": "A" if tr and sg and q else "B" if tr else "C", "VWAP": "exact" if tr else "approché (HLC3)", "Volume Profile": "exact" if tr else "approximatif",
+                      "CVD": "exact" if tr and sg else "estimable" if tr and q else "indisponible", "Footprint": "exact" if tr and sg else "estimable" if tr and q else "indisponible", "RVOL": "exact", "ATR": "exact",
+                      "Exécution simulée": "à la transaction" if tr and q else "impossible sans cotations" if tr else "barre suivante (variante OHLCV)"}
+        return max((x["level"] for x in per.values()), default="C"), per
+
+    def check_sides(self, ds, limit=200_000):
+        """Accord entre l'agresseur fourni et la cotation : révèle un codage inversé. None si non mesurable."""
+        out = {}
+        for r, d in self.meta(ds)["capabilities"].items():
+            q = self.table(ds, "quotes", f"WHERE root='{r}' ORDER BY recv", "recv, bid, ask, contract")
+            if q is None or not q.num_rows:
+                continue
+            t = self.table(ds, "trades", f"WHERE root='{r}' AND side<>0 AND view IN (0,1) AND recv>={q.column('recv')[0].as_py()} ORDER BY recv LIMIT {limit}", "recv, price, side, contract")
+            if t is None or not t.num_rows:
+                continue
+            c = lambda x, n: x.column(n).to_numpy(zero_copy_only=False)
+            con = c(t, "contract")[0]
+            a, b = c(t, "contract") == con, c(q, "contract") == con
+            if not b.any():
+                continue
+            e = classify_by_quotes(c(t, "recv")[a], c(t, "price")[a], c(q, "recv")[b], c(q, "bid")[b], c(q, "ask")[b], 2 * SEC)
+            sd = c(t, "side")[a]
+            k = e != 0
+            if k.sum() >= 50:
+                out[r] = round(100 * float((e[k] == sd[k]).mean()), 1)
+        return out
+
+    # --- données attachées à un jeu --------------------------------------------------------------
+    def save_gex(self, ds, inst, chain):
+        """Ajoute des relevés d'options ; chaque relevé garde ses heures de disponibilité."""
+        from dataclasses import asdict
+        f = self.path(ds) / f"gex-{inst}.json"
+        d = json.loads(f.read_text("utf-8")) if f.exists() else None
+        n = asdict(chain)
+        if d:
+            n["options"] = d["options"] + n["options"]
+        f.write_text(json.dumps(n, ensure_ascii=False), "utf-8")
+        return len(n["options"])
+
+    def gex_chains(self, ds) -> dict:
+        from ..gex.core import Chain, Opt
+        out = {}
+        for r in ROOTS:
+            f = self.path(ds) / f"gex-{r}.json"
+            if f.exists():
+                d = json.loads(f.read_text("utf-8"))
+                out[r] = Chain(**{**d, "options": [Opt(**o) for o in d["options"]]})
+        return out
+
+    def set_macro(self, ds, messages: list, note=""):
+        """Calendrier historique du jeu, avec ses heures de réception."""
+        m = self.meta(ds)
+        m["macro_messages"] = sorted(messages, key=lambda x: x[0])
+        m["macro_note"] = note
+        (self.path(ds) / "meta.json").write_text(json.dumps(m, ensure_ascii=False, indent=1), "utf-8")
+        return m
 
     def remove(self, ds):
         shutil.rmtree(self.path(ds))
@@ -246,7 +335,7 @@ class Datasets:
             return None
         con = duckdb.connect()
         try:
-            return con.execute(f"SELECT {cols} FROM read_parquet(?) {where}", [fs]).to_arrow_table() if hasattr(con, "to_arrow_table") else con.execute(f"SELECT {cols} FROM read_parquet(?) {where}", [fs]).fetch_arrow_table()
+            return con.sql(f"SELECT {cols} FROM read_parquet($f) {where}", params={"f": fs}).to_arrow_table()
         finally:
             con.close()
 
@@ -254,7 +343,7 @@ class Datasets:
         """{racine: {jour NY: {contrat: volume}}}"""
         m = self.meta(ds)
         kind = "trades" if "trades" in m["files"] else "bars"
-        t = self.table(ds, kind, "GROUP BY 1,2,3", f"root, contract, (t // 3600000000) AS hr, sum({'qty' if kind == 'trades' else 'v'})::BIGINT AS vol")
+        t = self.table(ds, kind, ("WHERE view IN (0,1) " if kind == "trades" else "") + "GROUP BY 1,2,3", f"root, contract, (t // 3600000000) AS hr, sum({'qty' if kind == 'trades' else 'v'})::BIGINT AS vol")
         out: dict = {}
         for r in t.to_pylist():
             d = ny_date(r["hr"] * 3600 * SEC)
@@ -300,101 +389,46 @@ class Datasets:
                 out.setdefault(r, {})[d] = cur.contract_id
         return {"contracts": out, "block": block, "rolls": notes, "days": sorted({d for x in out.values() for d in x})}
 
-    def ticks(self, ds, root, contract, a, b) -> Ticks | None:
-        t = self.table(ds, "trades", f"WHERE root='{root}' AND contract='{contract.replace(chr(39), '')}' AND t>={int(a)} AND t<{int(b)} ORDER BY recv, seq, t")
+    def ticks(self, ds, root, contract, a, b, view="observed", est_age_us=None) -> Ticks | None:
+        """Transactions d'une séance passée. est_age_us : classe les agresseurs inconnus par la cotation antérieure."""
+        key = (ds, self.meta(ds)["version"], root, contract, a, b, view, est_age_us)
+        if key in self._tk:
+            self._tk.move_to_end(key)
+            return self._tk[key]
+        w = f"WHERE root='{root}' AND contract='{contract.replace(chr(39), '')}' AND t>={int(a)} AND t<{int(b)}"
+        t = self.table(ds, "trades", f"{w} AND view IN {VIEWS[view]} ORDER BY recv, seq, t")
         if t is None:
             return None
         k = Ticks()
         c = lambda n: t.column(n).to_numpy()
         k.root, k.tt, k.tp, k.tq, k.ts = root, c("t"), c("price"), c("qty"), c("side")
         k.qt = np.zeros(0, np.int64)
+        if est_age_us and (k.ts == 0).any():
+            q = self.table(ds, "quotes", f"{w} ORDER BY recv", "recv, bid, ask")
+            if q is not None and q.num_rows:
+                e = classify_by_quotes(c("recv"), k.tp, *(q.column(n).to_numpy() for n in ("recv", "bid", "ask")), est_age_us)
+                k.ts = np.where(k.ts == 0, e, k.ts)
+        self._tk[key] = k
+        while len(self._tk) > 120:
+            self._tk.popitem(last=False)
         return k
 
     def bars(self, ds, root, contract, a, b):
         t = self.table(ds, "bars", f"WHERE root='{root}' AND contract='{contract.replace(chr(39), '')}' AND t>={int(a)} AND t<{int(b)} ORDER BY t")
         return [] if t is None else t.to_pylist()
 
-    def events(self, ds, contracts: dict, a, b):
+    def events(self, ds, contracts: dict, a, b, view="observed"):
         """Événements [a, b[ des contrats actifs, triés par réception."""
         L = []
         contiguous = bool(self.meta(ds).get("sequence_contiguous"))   # sinon un saut de numéro ne prouve pas un trou
         for root, con in contracts.items():
             w = f"WHERE root='{root}' AND contract='{con.replace(chr(39), '')}' AND t>={int(a)} AND t<{int(b)}"
-            t, q = self.table(ds, "trades", w), self.table(ds, "quotes", w)
+            t, q = self.table(ds, "trades", f"{w} AND view IN {VIEWS[view]}"), self.table(ds, "quotes", w)
             sq = lambda x: x if contiguous and x >= 0 else None
             if q is not None:
                 L.append([(r["recv"], 0, root, r["t"], None, r["bid"], r["bsz"], r["ask"], r["asz"]) for r in q.to_pylist()])
             if t is not None:
                 L.append([(r["recv"], 1, root, r["t"], sq(r["seq"]), r["price"], r["qty"], r["side"], r["tid"]) for r in t.to_pylist()])
-            else:
+            if t is None or not t.num_rows:
                 L.append([(r["recv"], 3, root, r["t"], None, r["o"], r["h"], r["l"], r["c"], r["v"]) for r in self.bars(ds, root, con, a, b)])
         return merge(L)
-
-
-def export_ticks(tk: Ticks, sym: str, folder: Path, prefix=""):
-    """Écrit des exemples CSV conformes au schéma d'import (données fictives)."""
-    sp = SPECS[tk.root]
-    folder.mkdir(parents=True, exist_ok=True)
-    f = lambda x: f"{x * sp.tick:.{sp.decimals}f}"
-    with (folder / f"{prefix}transactions.csv").open("a", newline="", encoding="utf-8") as h:
-        w = csv.writer(h)
-        if h.tell() == 0:
-            w.writerow(KINDS["trades"]["req"][:1] + ["received_at_utc", "venue", "instrument_id", "sequence", "trade_id", "price", "quantity", "aggressor_side", "flags"])
-        for i, (t, p, q, s) in enumerate(zip(tk.tt.tolist(), tk.tp.tolist(), tk.tq.tolist(), tk.ts.tolist())):
-            w.writerow([iso(t), iso(t + LAT), sp.venue, sym, i, f"{sym}-{t}-{i}", f(p), q, {1: "BUY", -1: "SELL", 0: "UNKNOWN"}[s], ""])
-    with (folder / f"{prefix}cotations.csv").open("a", newline="", encoding="utf-8") as h:
-        w = csv.writer(h)
-        if h.tell() == 0:
-            w.writerow(["event_time_utc", "received_at_utc", "instrument_id", "sequence", "best_bid", "bid_size", "best_ask", "ask_size"])
-        for i, (t, b, bs, a, as_) in enumerate(zip(tk.qt.tolist(), tk.qb.tolist(), tk.qbs.tolist(), tk.qa.tolist(), tk.qas.tolist())):
-            w.writerow([iso(t), iso(t + LAT), sym, i, f(b), bs, f(a), as_])
-
-
-class Tail:
-    """Lecteur de fichier local mis à jour en continu (CSV unifié T/Q), avec point de contrôle et dédoublonnage.
-
-    Lignes : T,event_time,received_at,instrument,sequence,trade_id,price,quantity,side
-             Q,event_time,received_at,instrument,sequence,bid,bid_size,ask,ask_size
-    """
-
-    def __init__(self, path, offset=0):
-        self.path, self.offset, self.buf, self.errors = Path(path), offset, b"", 0
-
-    def poll(self, limit=1 << 20) -> list[tuple]:
-        try:
-            size = self.path.stat().st_size
-        except FileNotFoundError:
-            return []
-        if size < self.offset:                       # fichier tronqué ou remplacé
-            raise RuntimeError("Fichier source tronqué : flux bloqué, nouvelle séquence à vérifier")
-        with self.path.open("rb") as f:
-            f.seek(self.offset)
-            chunk = f.read(limit)
-        self.offset += len(chunk)
-        *lines, self.buf = (self.buf + chunk).split(b"\n")
-        out = []
-        for ln in lines:
-            try:
-                x = ln.decode("utf-8").strip().split(",")
-                if len(x) < 9 or x[0] not in "TQ":
-                    if ln.strip() and x[0] not in ("type", "kind"):
-                        self.errors += 1
-                    continue
-                r = root_of(x[3])
-                sp = SPECS[r]
-                Z = ZoneInfo("UTC")
-                t, rv, sq = _time(x[1], Z), _time(x[2], Z) if x[2] else None, int(x[4]) if x[4] else None
-                if x[0] == "T":
-                    ev = (rv or t, 1, r, t, sq, sp.ticks(float(x[6])), int(x[7]), SIDES[x[8].upper()], x[5] or None)
-                else:
-                    ev = (rv or t, 0, r, t, sq, sp.ticks(float(x[5])), int(x[6]), sp.ticks(float(x[7])), int(x[8]))
-                if None in (ev[5], ev[7]):
-                    raise ValueError("prix hors incrément")
-                out.append(ev)
-            except Exception:
-                self.errors += 1
-        return out
-
-    @property
-    def checkpoint(self):
-        return self.offset - len(self.buf)

@@ -11,9 +11,9 @@ Prix en ticks entiers, temps en µs UTC.
 """
 from __future__ import annotations
 from ..timeutil import MIN, SEC, ny_date, hm
-from ..config import effective, digest
+from ..config import effective, digest, Eff, STRUCT, EXIT_RULES
 from ..instruments import ROOTS
-from ..macro.model import MacroBook
+from ..macro_calendar.model import MacroBook
 from ..market_data.state import InstrumentState
 from ..risk.manager import RiskManager, unit_risk_cents, size
 from ..execution.broker import Broker, ROLE
@@ -27,7 +27,7 @@ Q, T, C, B = 0, 1, 2, 3
 
 class Engine:
     def __init__(self, doc: dict, states: dict[str, InstrumentState], calendar, *, policy="auto", macro=None, mode="demo", run_id="run",
-                 isolated=False, iso_qty=4, exit_mode=None, record=True, block_auto: dict | None = None, trading=True, skip=()):
+                 isolated=False, iso_qty=4, exit_mode=None, record=True, block_auto: dict | None = None, trading=True, skip=(), macro_known=True):
         self.doc, self.version = doc, digest(doc)
         self.cfg = {r: effective(doc, r) for r in states}
         self.states, self.calendar = states, calendar
@@ -37,6 +37,8 @@ class Engine:
         self.isolated, self.iso_qty, self.exit_mode, self.record, self.trading = isolated, iso_qty, exit_mode, record, trading
         self.block_auto = block_auto or {}             # actif -> motif (échéance, calendrier, référentiel)
         self.macro: MacroBook = macro or MacroBook()
+        self.macro_known = macro_known                 # faux : aucun calendrier fourni pour ce jeu de données
+        self.market_rebuilder = None                   # fonction(doc, t) -> états recalculés, fournie par l'exécution d'un mode
         self.start_equity = self.cfg[next(iter(states))].start_equity_cents
         self.risk = RiskManager(self.cfg, self.start_equity)
         self.broker = Broker(self)
@@ -67,6 +69,8 @@ class Engine:
         self.n_events = 0
         self.incomplete = False
         self.hooks: list = []                          # observateurs appelés après chaque minute close
+        self.cond_since: dict = {r: {} for r in states}   # condition -> (résultat, instant de la dernière transition)
+        self.cond_at = {r: None for r in states}
 
     # --- journal --------------------------------------------------------------------------------
     def log(self, typ, inst, msg, **data):
@@ -106,6 +110,10 @@ class Engine:
             st.trade(ev[3], ev[0], p, q, side)
             if self.active:
                 self._on_price(inst, st, p, q)
+            if st.cfg.strategy_a_intra and self.trading and st.cur is not None and st.status == "ok":
+                sig = self.strat.on_tick(inst, st, p, ev[0])
+                if sig:
+                    self._arbitrate(self._filter_conflicts(inst, [sig]), ev[0])
         elif k == B:
             st.bar_event(ev[3], *ev[5:10])
         else:
@@ -217,9 +225,8 @@ class Engine:
     # --- cadences -------------------------------------------------------------------------------
     def _minute(self, tm):
         """tm : fin de la minute close. Ordre : clôtures, sorties, signaux, arbitrage."""
-        if self.pending_doc:
-            self._apply_doc()
         self._sessions(tm)
+        self._alerts(tm)
         self._macro_check(tm)
         fresh = {}
         for i, st in self.states.items():
@@ -230,8 +237,6 @@ class Engine:
             ok = st.status == "ok"
             while st.next_close + MIN <= tm and st.next_close < st.cur.w.end:
                 fresh[i] = st.close_minute(tradable=ok)
-            if st.status == "gap" and i in fresh:
-                pass
         for i in fresh:
             for tr in [x for x in self.trades.values() if x.inst == i]:
                 self._exit_on_close(tr, self.states[i], fresh[i])
@@ -257,6 +262,17 @@ class Engine:
                 self._daily_stop()
         for h in self.hooks:
             h(self, tm, fresh)
+        if self.pending_doc:
+            self._apply_doc()
+
+    def _alerts(self, tm):
+        """Alertes locales à T-30, T-10 et T-1 minute. Information seulement."""
+        for e in self.macro.events.values():
+            if e.kind == "low" or e.scheduled is None or e.status in ("annulé", "publié", "révisé"):
+                continue
+            for m in (30, 10, 1):
+                if tm <= e.scheduled - m * MIN < tm + MIN:
+                    self.log("ALERTE", None, f"{e.title} dans {m} minute{'s' if m > 1 else ''}", event=e.event_id, minutes=m)
 
     def _second(self, t):
         self._macro_check(t)
@@ -272,7 +288,7 @@ class Engine:
             for tr in [x for x in self.trades.values() if x.inst == i]:
                 if w and t >= w.flat:
                     self.request_exit(tr, "clôture forcée de fin de fenêtre")
-                elif tr.entry_qty and (tr.mode == "scalping" or (tr.mode == "hybrid" and not tr.tp1_done)) and t >= tr.t_open + self.cfg[i].scalp_time_min * MIN:
+                elif tr.entry_qty and (tr.mode == "scalping" or (tr.mode == "hybrid" and not tr.tp1_done)) and t >= tr.t_open + tr.rules["scalp_time_min"] * MIN:
                     self.request_exit(tr, "durée maximale du scalp")
         if self.trades:
             eq = self.equity()
@@ -283,8 +299,15 @@ class Engine:
     def _on_macro(self, e, kind):
         txt = {"schedule": "programmée", "release": "publication reçue", "consensus": "consensus reçu", "revision": "révision", "cancel": "annulée",
                "postpone": "reportée", "conference_end": "conférence terminée", "manual_clear": "levée manuelle"}.get(kind, kind)
-        if kind != "schedule" or self.now > e.scheduled - 3600 * SEC if e.scheduled else True:
+        if self.n_events or kind not in ("schedule", "consensus"):     # le programme connu avant la séance n'encombre pas le journal
             self.log("MACRO", None, f"{e.title} : {txt}", event=e.event_id, kind=kind)
+        if kind == "release":
+            if e.version_released == e.version and e.kind != "low":
+                c, u = e.frozen_consensus(), " %" if e.unit == "%" else ""
+                self.log("ALERTE", None, f"{e.title} : {'N/D' if e.first_value is None else f'{e.first_value:g}{u}'} reçu, attendu {'N/D' if c is None else f'{c[1]:g}{u}'}", event=e.event_id, minutes=0)
+            for i in e.instruments:
+                if i in self.states:
+                    self.states[i].event_time = -(-self.now // MIN) * MIN
         self._macro_check(self.now)
 
     def _macro_check(self, t):
@@ -319,7 +342,9 @@ class Engine:
         so = self.spread_ok_since[inst]
         need = self.block_end[inst] and t - self.block_end[inst] < 30 * MIN
         P = st.spec.price
-        G = [cond("auto", "Contrat et calendrier vérifiés", self.block_auto.get(inst, st.contract_id), "admissible", inst not in self.block_auto, action=self.block_auto.get(inst, "")),
+        blind = not self.macro_known and c.macro_filter != "off"
+        G = [cond("enabled", "Actif négocié", "oui" if c.enabled else "non", "oui", c.enabled, action="Actif analysé seulement : l'activer dans l'atelier de stratégie.", param="enabled"),
+             cond("auto", "Contrat et calendrier vérifiés", self.block_auto.get(inst, st.contract_id), "admissible", inst not in self.block_auto, action=self.block_auto.get(inst, "")),
              cond("session", "Fenêtre d'entrée", hm(t), f"{hm(w.first_entry)} à {hm(w.last_entry)}" if w else "séance fermée", w and w.first_entry <= t < w.last_entry, "New York", "Hors de la fenêtre d'entrée."),
              cond("feed", "État du flux", {"ok": "continu", "gap": "trou non réparé", "disconnected": "déconnecté"}[st.status], "continu", st.status == "ok", action="Attendre la resynchronisation vérifiée."),
              cond("silence", "Dernier message", None if sil is None else round(max(0, sil), 1), f"<= {c.feed_alert:g}", sil is not None and sil <= c.feed_alert, "s", "Donnée périmée : aucune nouvelle entrée.", param="feed_alert"),
@@ -328,7 +353,8 @@ class Engine:
              cond("signed", "Agresseurs fournis par la source", "signés" if st.signed and not st.estimated else "estimés" if st.estimated else "absents", "signés", (st.signed and not st.estimated) or (st.estimated and c.allow_estimated), action="Le mode strict exige des transactions signées. Les bougies seules ne suffisent pas."),
              cond("coverage", "Couverture du delta (3 barres)", None if cov is None else round(cov, 1), f">= {c.coverage_min:g}", cov is not None and cov >= c.coverage_min, "%", "Trop de volume sans agresseur connu.", param="coverage_min"),
              cond("warm", "Préchauffage (ATR, RVOL)", f"ATR {'ok' if st.atr[5].value else 'N/D'}, RVOL {len(st.ref_days)} séances", ">= 10 séances", st.atr[5].value and st.atr[1].value and len(st.ref_days) >= 10, action="Charger davantage de séances de référence."),
-             cond("macro", "Calendrier économique", ms["reason"] or "aucune suspension", "aucune suspension", not ms["blocked"], action=("Reprise à " + hm(ms["until"]) + " New York au plus tôt.") if ms["until"] else "Reprise après réception et délai de prudence.")]
+             cond("macro", "Calendrier économique", "aucun calendrier pour ce jeu" if blind else ms["reason"] or "aucune suspension", "aucune suspension", not ms["blocked"] and not blind,
+                  action="Importer le calendrier de ce jeu, ou désactiver le filtre dans l'atelier pour une comparaison explicite." if blind else ("Reprise à " + hm(ms["until"]) + " New York au plus tôt.") if ms["until"] else "Reprise après réception et délai de prudence.", param="macro_filter")]
         if need:
             fresh = bar_start is None or bar_start >= self.block_end[inst]
             okS = so is not None and t - so >= c.macro_spread_ok_s * SEC
@@ -373,7 +399,7 @@ class Engine:
         st, c = self.states[s.inst], self.cfg[s.inst]
         if self.isolated:
             # Étude des sorties : mêmes signaux, aucune contrainte de portefeuille ; la qualité du flux reste exigée.
-            G = [g for g in self.gates(s.inst, s.bar_start) if g["key"] != "macro" or c.macro_filter != "off"]
+            G = self.gates(s.inst, s.bar_start)
             s.conds = s.conds + G
             bad = next((g for g in G if not g["ok"]), None)
             if bad:
@@ -477,9 +503,9 @@ class Engine:
                 tr.mae = -f
             if tr.hwm is None or tr.side * (p - tr.hwm) > 0:
                 tr.hwm = p
-            if not tr.trail_on and tr.mode != "scalping" and f >= self.cfg[inst].trail_start_r * tr.r_ticks > 0:
+            if not tr.trail_on and tr.mode != "scalping" and f >= tr.rules["trail_start_r"] * tr.r_ticks > 0:
                 tr.trail_on = True
-                self.log("ETAT", inst, f"Stop suiveur activé à +{self.cfg[inst].trail_start_r} R", trade=tr.trade_id)
+                self.log("ETAT", inst, f"Stop suiveur activé à +{tr.rules['trail_start_r']:g} R", trade=tr.trade_id)
             if tr.label == "conditionnel" and not tr.tp1_done and f >= tr.r_ticks:
                 tr.tp1_done = True
                 if not self._continuation(tr, st):
@@ -517,6 +543,7 @@ class Engine:
             tr = self.trades[tid] = Trade(tid, o.inst, s.side, s.strat, mode, self.version, s.signal_id, s.stop, s.stop, s.trigger, s.qty, x["budget"], st.spec.tick_cents, t_open=t)
             tr.entry_reason = f"Stratégie {s.strat}, {NIV.get(s.level, s.level)}, confirmation à {hm(s.t)} New York"
             tr.conditions = s.conds
+            tr.rules = {k: c[k] for k in EXIT_RULES}
             s.status, s.trade_id = "exécuté", tid
             self.risk.s.entries += 1
             self.risk.s.entries_inst[o.inst] = self.risk.s.entries_inst.get(o.inst, 0) + 1
@@ -566,7 +593,7 @@ class Engine:
             self.broker.replace(st[0], qty=tr.open_qty)
         else:
             self.broker.submit(order_id=f"{tr.trade_id}:SL", inst=tr.inst, role="stop", side=-tr.side, typ="stop", qty=tr.open_qty, px=tr.stop, t_submit=t, t_active=t, trade_id=tr.trade_id)
-        c = self.cfg[tr.inst]
+        c = Eff(tr.rules)
         lots = split_lots(tr.mode, tr.entry_qty, c)
         if tr.mode == "hybrid" and tr.entry_qty == 1:
             tr.label = "conditionnel" if c.hyb_single == "conditional" else "hybride réduit à un scalp"
@@ -600,7 +627,7 @@ class Engine:
                 self.request_exit(tr, "continuation non confirmée après TP1")
 
     def _continuation(self, tr, st) -> bool:
-        c, b5 = self.cfg[tr.inst], st.last_tf(5)
+        c, b5 = Eff(tr.rules), st.last_tf(5)
         m = st.cur.minutes[-1] if st.cur and st.cur.minutes else None
         return bool(b5 and m and b5.S is not None and tr.side * (b5.c - b5.vwap) > 0 and tr.side * b5.S > 0
                     and m.rvol_cum is not None and m.rvol_cum >= c.rvol_cum_min and m.d3 is not None and tr.side * m.d3 > 0)
@@ -608,7 +635,7 @@ class Engine:
     def _exit_on_close(self, tr, st, b):
         if not tr.entry_qty:
             return
-        c = self.cfg[tr.inst]
+        c = Eff(tr.rules)
         if tr.mode == "scalping" or (tr.mode == "hybrid" and not tr.tp1_done):
             if b.start >= tr.t_open - MIN and tr.side * (b.c - b.vwap) < 0 and b.d3 is not None and tr.side * b.d3 <= -c.d3_min:
                 return self.request_exit(tr, "clôture 1 min opposée au VWAP avec D3 contraire")
@@ -740,23 +767,34 @@ class Engine:
                     self.cfg[i][k] = n[k]
 
     def _apply_doc(self):
+        """Nouvelle version au cycle suivant. Un trade ouvert garde les règles de sortie copiées à son ouverture.
+
+        Un réglage structurel (séance, profil, Footprint, RVOL, ATR) recalcule les agrégats de marché depuis les
+        mêmes événements ; le journal, les ordres et les décisions passées ne sont jamais réécrits.
+        """
         doc, self.pending_doc = self.pending_doc, None
-        old = self.cfg
         new = {r: effective(doc, r) for r in self.states}
-        for i, st in self.states.items():
-            keep = {}
-            if any(t.inst == i for t in self.trades.values()):       # un trade ouvert garde ses règles de sortie
-                keep = {k: old[i][k] for k in old[i] if k.startswith(("scalp_", "day_", "trail_", "hyb_", "exit_")) or k == "slippage"}
-            old[i].update(new[i]); old[i].update(keep)
-            if keep:
-                self.pending_doc = doc                               # réapplique tout une fois à plat
+        struct = any(self.cfg[r][k] != new[r][k] for r in new for k in STRUCT)
+        kept = struct and self.market_rebuilder is None
+        for r in new:
+            if kept:
+                new[r].update({k: self.cfg[r][k] for k in STRUCT})
+            self.cfg[r].update(new[r])
         self.doc, self.version = doc, digest(doc)
-        for st in self.states.values():
-            if st.cur:
-                past = [s for s in st.sessions if s.contract_id == st.contract_id]
-                st.prev_levels = st._levels(past[-1].px) if past else None
-        if not self.pending_doc:
-            self.log("ETAT", None, f"Paramètres version {self.version} appliqués")
+        if struct and not kept:
+            st = self.market_rebuilder(doc, self.now)
+            for r in self.states:
+                st[r].cfg = self.cfg[r]
+                self.states[r] = st[r]
+                self.strat.reset(r)
+            self.windows.clear()
+        for s in self.states.values():
+            if s.cur:
+                past = [x for x in s.sessions if x.contract_id == s.contract_id]
+                s.prev_nodes = ([], [])
+                s.prev_levels = s._levels(past[-1].px) if past else None
+        self.log("ETAT", None, f"Paramètres version {self.version} appliqués" + (", agrégats de marché recalculés" if struct and not kept else "")
+                 + (" ; les réglages de séance et d'indicateurs prendront effet au prochain chargement de la source" if kept else ""))
 
     def reconcile(self) -> list[str]:
         """Compte, positions, ordres et protections doivent coïncider."""
@@ -790,9 +828,19 @@ class Engine:
             return "PAUSE", "Bot en pause" if self.paused else "Bot non démarré"
         return self.strat.state[inst]
 
+    def _track(self, inst, conds, t):
+        """Date la dernière transition de chaque condition, telle qu'observée à la clôture de la minute."""
+        d = self.cond_since[inst]
+        for c in conds:
+            o = d.get(c["key"])
+            if o is None or o[0] != c["ok"]:
+                d[c["key"]] = (c["ok"], t)
+        self.cond_at[inst] = t
+
     def _decision(self, inst, b, tm):
         if self.record:
             s, why = self.decision_state(inst)
+            self._track(inst, self.strat.conds[inst] + self.gates(inst), tm)
             self.decisions[inst].append({"t": tm, "state": s, "why": why, "side": self.strat.view_side[inst], "conds": self.strat.conds[inst]})
 
     def finish(self):

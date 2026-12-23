@@ -8,16 +8,16 @@ from ..timeutil import MIN, at
 from ..engine.core import Engine
 from ..engine import factory as F
 from ..market_data.state import InstrumentState, TFS
-from ..macro.model import MacroBook
+from ..macro_calendar.model import MacroBook
 from ..adapters import synthetic as syn
 from .metrics import summarize, breakdown
 
 SKIP_REF = ("level", "c15", "d3", "rvol", "fp", "space")     # référence « VWAP + stop ATR »
-WARM = 12
+WARM = 20
 
 
 def spec(**kw) -> dict:
-    s = {"label": "Test", "source": "synthetic", "seed": "demo", "sessions": 15, "doc": default_doc(), "exit_mode": None, "isolated": False, "skip": [], "roots": list(ROOTS), "from": None, "to": None, "warm": WARM, "record": False}
+    s = {"label": "Test", "source": "synthetic", "seed": "demo", "sessions": 15, "doc": default_doc(), "exit_mode": None, "isolated": False, "skip": [], "roots": list(ROOTS), "from": None, "to": None, "warm": WARM, "record": False, "view": "observed"}
     s.update(kw)
     return s
 
@@ -35,27 +35,42 @@ def drive(s, on_engine=None, progress=None):
     roots = [r for r in ROOTS if r in s["roots"]]
     if s["source"] == "synthetic":
         days = synth_days(s)
+        if not days:
+            raise ValueError("Aucune séance dans cette période")
         full = F.CAL.trading_days(syn.DEMO_DAY - timedelta(1), -int(s["sessions"]))
-        states = F.warm_states(doc, s["warm"], s["seed"], full[0], roots=roots)
-        eng = Engine(doc, states, F.CAL, macro=MacroBook(syn.macro_messages(s["seed"], full)), **kw)
-        eng.command("start")
-        if on_engine:
-            on_engine(eng)
-        for i, d in enumerate(full):
-            L = []
-            for r in roots:
-                st = states[r]
-                w = F.CAL.window(d, eng.cfg[r])
-                p = syn.next_open(r, st.last, s["seed"], st.sessions[-1].day)
-                L.append(syn.to_events(syn.session_ticks(r, w, s["seed"], p, st), r, f"{d}:{r}:", seq0=(eng.seq[r] + 1) if eng.seq[r] is not None else 0))
-            if d not in days:                    # séance hors sélection : préchauffage sans transaction
-                eng.trading = False
+        # La suite de séances démarre toujours au même jour : une période plus courte lit exactement les mêmes données.
+        alld = F.CAL.trading_days(full[0] - timedelta(1), -s["warm"]) + full
+        w0 = alld[max(0, alld.index(days[0]) - s["warm"])]
+        states, eng, wanted = None, None, set(days)
+        for i, (d, tk) in enumerate(syn.history(s["seed"], alld, F.ref_window)):
+            if d < w0:
+                continue                                      # génération seule, hors préchauffage utile
+            if d > days[-1]:
+                break
+            if d < days[0]:
+                if states is None:
+                    states = {r: InstrumentState(SPECS[r], effective(doc, r), F.demo_contract(r).contract_id) for r in roots}
+                for r, st in states.items():
+                    st.open_session(F.CAL.window(d, st.cfg))
+                    syn.load_minutes(st, tk[r])
+                    st.close_session()
+                continue
+            if eng is None:
+                msgs = syn.macro_messages(s["seed"], full)
+                if s.get("macro_delay_s"):                    # réception retardée : le chiffre arrive plus tard, son heure officielle ne change pas
+                    msgs = [(m[0] + s["macro_delay_s"] * 1_000_000, *m[1:]) if m[2] == "release" else m for m in msgs]
+                eng = Engine(doc, states, F.CAL, macro=MacroBook(msgs), **kw)
+                eng.command("start")
+                if on_engine:
+                    on_engine(eng)
+            L = [syn.to_events(tk[r], r, f"{d}:{r}:", seq0=(eng.seq[r] + 1) if eng.seq[r] is not None else 0) for r in roots]
+            eng.trading = kw["trading"] and d in wanted       # séance hors sélection : préchauffage sans transaction
             for e in syn.merge(L):
                 eng.process(e)
             eng.advance(max(F.CAL.window(d, eng.cfg[r]).end for r in roots) + 2 * MIN)
-            eng.trading = kw["trading"]
             if progress:
-                progress((i + 1) / len(full))
+                progress((i + 1) / len(alld))
+        eng.trading = kw["trading"]
     else:
         from ..adapters.files import Datasets
         ds = Datasets(F.VAR / "datasets")
@@ -64,20 +79,22 @@ def drive(s, on_engine=None, progress=None):
     return eng, days
 
 
-def warm_from_dataset(ds, dsid, root, contract, days, doc, cal):
+def warm_from_dataset(ds, dsid, root, contract, days, doc, cal, view="observed"):
     """Préchauffe un contrat avec ses propres séances passées. Aucune série ajustée entre échéances."""
     cfg = effective(doc, root)
     st = InstrumentState(SPECS[root], cfg, contract)
+    est = int(cfg.quote_max_age * 1_000_000) if cfg.allow_estimated else None
+    st.signed = ds.meta(dsid)["capabilities"][root]["level"] == "A"
     for d in days:
         w = cal.window(d, cfg)
         if not w:
             continue
-        tk = ds.ticks(dsid, root, contract, w.start, w.end) if "trades" in ds.meta(dsid)["files"] else None
-        rows = [] if tk is not None else ds.bars(dsid, root, contract, w.start, w.end)
+        tk = ds.ticks(dsid, root, contract, w.start, w.end, view, est) if "trades" in ds.meta(dsid)["files"] else None
+        rows = [] if tk is not None and len(tk.tt) else ds.bars(dsid, root, contract, w.start, w.end)
         if (tk is None or not len(tk.tt)) and not rows:
             continue
         st.open_session(w)
-        if tk is not None:
+        if tk is not None and len(tk.tt):
             syn.load_minutes(st, tk)
         for r in rows:
             st.bar_event(r["t"], r["o"], r["h"], r["l"], r["c"], r["v"])
@@ -100,7 +117,7 @@ def dataset_run(ds, dsid, doc, kw, s, roots, on_engine, progress):
         past = [x for x in alld if x < d][-30:]
         for r, c in act.items():
             if cur.get(r) != c:                   # changement d'échéance à plat : historique propre à la nouvelle
-                st = warm_from_dataset(ds, dsid, r, c, past, doc, cal)
+                st = warm_from_dataset(ds, dsid, r, c, past, doc, cal, s["view"])
                 if eng is None:
                     cur[r] = c
                     cur.setdefault("_st", {})[r] = st
@@ -110,12 +127,12 @@ def dataset_run(ds, dsid, doc, kw, s, roots, on_engine, progress):
                     eng.seen[r], eng.seq[r] = set(), None
                     cur[r] = c
         if eng is None:
-            eng = Engine(doc, cur["_st"], cal, macro=MacroBook([tuple(m) for m in macro]), block_auto=pl["block"], **kw)
+            eng = Engine(doc, cur["_st"], cal, macro=MacroBook([tuple(m) for m in macro]), block_auto=pl["block"], macro_known=bool(macro) or bool(ds.meta(dsid).get("fictive")), **kw)
             eng.command("start")
             if on_engine:
                 on_engine(eng)
         ws = [cal.window(d, eng.cfg[r]) for r in act]
-        for e in ds.events(dsid, act, min(w.start for w in ws) - 60 * MIN, max(w.end for w in ws)):
+        for e in ds.events(dsid, act, min(w.start for w in ws) - 60 * MIN, max(w.end for w in ws), s["view"]):
             eng.process(e)
         eng.advance(max(w.end for w in ws) + 2 * MIN)
         if progress:
@@ -141,10 +158,12 @@ def run_spec(s: dict, progress=None) -> dict:
     ec = eng.equity_curve
     step = max(1, len(ec) // 1500)
     orders = [o for o in eng.broker.orders.values() if o.role == "entry"]
+    mac = [{"id": e.event_id, "family": e.family, "title": e.title, "kind": e.kind, "surprise": e.surprise(), "scheduled": e.scheduled, "received": e.received_at, "window": e.window(eng.cfg[next(iter(eng.cfg))], "strict")} for e in eng.macro.events.values() if e.kind != "low"]
     return {"label": s["label"], "days": [str(d) for d in days], "metrics": M, "breakdown": breakdown(eng.closed), "equity": ec[::step] + (ec[-1:] if ec else []), "start_equity": eng.start_equity,
             "signals": len(sig), "refusals": ref, "funnel": fun, "first_block": max((k for k in fun if k != "signal"), key=lambda k: fun[k], default=None), "fill_rate": 100 * sum(o.status == "exécuté" for o in orders) / len(orders) if orders else None,
             "trades": [t.to_dict() | {"conditions": []} for t in eng.closed], "incomplete": eng.incomplete, "fictive": s["source"] == "synthetic", "config": eng.version, "exit_mode": s["exit_mode"] or eng.cfg[next(iter(eng.cfg))].exit_mode,
-            "isolated": s["isolated"], "events": eng.n_events, "seconds": round(time.perf_counter() - t0, 2), "issues": {k: v.issues for k, v in eng.states.items()}, "reconcile": eng.reconcile()}
+            "isolated": s["isolated"], "events": eng.n_events, "seconds": round(time.perf_counter() - t0, 2), "issues": {k: v.issues for k, v in eng.states.items()}, "reconcile": eng.reconcile(), "macro_events": mac,
+            "signal_list": [{"id": x.signal_id, "inst": x.inst, "side": x.side, "t": x.t, "status": x.status, "reason": x.reason} for x in sig]}
 
 
 # --- Plans d'expérience ------------------------------------------------------------------------
@@ -155,8 +174,38 @@ def plan_exits(base):
 
 
 def plan_macro(base):
-    return [dict(base, label=n, doc=with_values(base["doc"], macro_filter=v, macro_flat_before=f)) for v, f, n in
-            (("off", False, "Sans filtre d'annonces"), ("calendar", False, "Calendrier seul"), ("strict", False, "Filtre strict (réception)"), ("strict", True, "Strict + clôture préventive"))]
+    """Deux lectures : signaux isolés (mêmes entrées possibles), puis portefeuille dont les occasions changent après un refus."""
+    M = lambda v, f=False: with_values(base["doc"], macro_filter=v, macro_flat_before=f)
+    iso = [dict(base, label=n, doc=M(v), isolated=True, run_id="iso") for v, n in (("off", "Signaux isolés · sans filtre"), ("strict", "Signaux isolés · filtre strict"))]
+    return iso + [dict(base, label=n, doc=M(v, f)) for v, f, n in (("off", False, "Portefeuille · sans filtre"), ("calendar", False, "Portefeuille · calendrier seul"), ("strict", False, "Portefeuille · filtre strict"), ("strict", True, "Portefeuille · strict + clôture préventive"))] + \
+        [dict(base, label="Portefeuille · strict, réception retardée de 3 min", doc=M("strict"), macro_delay_s=180)]
+
+
+def macro_report(res: list[dict]) -> dict:
+    """Apport du filtre : ordres refusés, pertes évitées, gains manqués, par famille d'annonce, surprise et actif."""
+    off, on = res[0], res[1]
+    kept = {t["signal_id"] for t in on["trades"]}
+    ev = off["macro_events"]
+    out, groups = [], {}
+    for t in off["trades"]:
+        if t["signal_id"] in kept:
+            continue
+        # annonces dont la fenêtre stricte contient l'entrée ; plusieurs annonces proches sont signalées
+        L = [e for e in ev if e["window"] and e["window"][0] <= t["t_open"] < (e["window"][1] or 1 << 62)]
+        fam = L[0]["family"] if L else "autre"
+        s = L[0]["surprise"] if L else None
+        sg = "N/D" if s is None else "positive" if s > 0 else "négative" if s < 0 else "nulle"
+        out.append({"signal_id": t["signal_id"], "inst": t["inst"], "side": t["side"], "t": t["t_open"], "net": t["net"], "family": fam, "sign": sg, "concurrent": len(L) > 1})
+        g = groups.setdefault((fam, sg, t["inst"]), {"family": fam, "sign": sg, "inst": t["inst"], "refused": 0, "avoided": 0, "missed": 0})
+        g["refused"] += 1
+        g["avoided" if t["net"] < 0 else "missed"] += t["net"]
+    inside = [t for t in on["trades"] if any(e["window"] and t["t_open"] < e["window"][0] < (t["t_close"] or 0) for e in ev)]
+    return {"refused": len(out), "avoided": sum(x["net"] for x in out if x["net"] < 0), "missed": sum(x["net"] for x in out if x["net"] > 0), "net_effect": -sum(x["net"] for x in out), "groups": sorted(groups.values(), key=lambda g: -g["refused"]), "events": len(ev),
+            "held": {"n": len(inside), "net": sum(t["net"] for t in inside)}, "slippage": [off["metrics"]["slippage"], on["metrics"]["slippage"]], "weak": len(out) < 10, "trades": out}
+
+
+def plan_intrabar(base):
+    return [dict(base, label="Confirmation à la clôture (stratégie A)", doc=with_values(base["doc"], strategy_a=True, strategy_a_intra=False, strategy_b=False)), dict(base, label="Variante intrabougie", doc=with_values(base["doc"], strategy_a=False, strategy_a_intra=True, strategy_b=False))]
 
 
 def plan_ablation(base):
@@ -213,12 +262,24 @@ def walk_forward(days, train=60, test=20, step=20):
     return [(pool[i:i + train], pool[i + train:i + train + test]) for i in range(0, len(pool) - train - test + 1, step)]
 
 
-PLANS = {"single": lambda b: [b], "exits": plan_exits, "macro": plan_macro, "ablation": plan_ablation, "stress": plan_stress, "neighbors": plan_neighbors, "personal": plan_personal}
+WF_GRID = [dict(slope_min=a, fp_ratio=c) for a in (.08, .12) for c in (2.5, 3.0)]
+
+
+def robust_score(r: dict) -> float:
+    """R net moyen, réduit quand l'échantillon est petit : favorise la stabilité plutôt qu'un coup isolé."""
+    return (r["metrics"]["mean_r"] or 0) * min(1, r["metrics"]["trades"] / 10)
+
+
+PLANS = {"single": lambda b: [b], "intrabar": plan_intrabar, "exits": plan_exits, "macro": plan_macro, "ablation": plan_ablation, "stress": plan_stress, "neighbors": plan_neighbors, "personal": plan_personal}
 
 
 # --- Exemples pour le modèle statistique -------------------------------------------------------
-def collect_examples(s, horizon: int, progress=None):
-    """Un exemple par instant admissible à cadence fixe (= horizon), y compris sans trade."""
+def collect_examples(s, horizon: int, progress=None, gex=False):
+    """Un exemple par instant admissible à cadence fixe (= horizon), y compris sans trade.
+
+    gex=True ajoute les variables d'options connues à l'instant t ; sans chaîne exploitable, l'exemple n'en reçoit aucune.
+    """
+    chains = _chains(s) if gex else None
     from ..analysis.scanner import components, H
     from ..analysis.scoring import band_ticks, outcome, SCEN
     from ..analysis.model import feature_vector
@@ -233,7 +294,7 @@ def collect_examples(s, horizon: int, progress=None):
                 ses = st.cur or st.sessions[-1]
                 m = next((x for x in reversed(ses.minutes) if x.end == w["end"]), None)
                 if m and not m.empty and ses.contract_id == w["c"]:
-                    rows[w["r"]].append({"t": w["t"], "end": w["end"], "day": str(ses.day), "x": w["x"], "y": SCEN.index(outcome(w["p0"], w["b"], m.c))})
+                    rows[w["r"]].append({"t": w["t"], "end": w["end"], "day": str(ses.day), "x": w["x"], "g": w["g"], "y": SCEN.index(outcome(w["p0"], w["b"], m.c))})
         for r in fresh:
             st = eng.states[r]
             if not st.cur or (tm - st.cur.w.start) // MIN % horizon or tm + horizon * MIN > st.cur.w.end:
@@ -241,6 +302,31 @@ def collect_examples(s, horizon: int, progress=None):
             k = components(st, horizon)
             x = feature_vector(k)
             if x:
-                wait.append({"r": r, "t": tm, "end": tm + horizon * MIN, "x": x, "p0": k["p0"], "b": band_ticks(st.cfg[H[horizon]["band"]], k["atr"]), "c": st.contract_id})
+                wait.append({"g": chains(r, st, tm, k) if chains else None, "r": r, "t": tm, "end": tm + horizon * MIN, "x": x, "p0": k["p0"], "b": band_ticks(st.cfg[H[horizon]["band"]], k["atr"]), "c": st.contract_id})
     drive(dict(s, trading=False), on_engine=lambda e: e.hooks.append(hook), progress=progress)
     return rows
+
+
+def _chains(s):
+    """Fonction (actif, état, t, composantes) -> variables GEX disponibles à t, ou None."""
+    from ..gex.core import demo_chain, compute, gex_features
+    if s["source"] == "synthetic":
+        memo: dict = {}
+
+        def get(r, st, t):                             # une chaîne fictive par séance, publiée avant l'ouverture
+            k = (r, st.cur.day)
+            if k not in memo:
+                memo[k] = demo_chain(r, st.sessions[-1].minutes[-1].c * st.spec.tick, st.cur.w.start, st.cur.day)
+            return memo[k]
+    else:
+        from ..adapters.files import Datasets
+        G = Datasets(F.VAR / "datasets").gex_chains(s["source"])
+        get = lambda r, st, t: G.get(r)
+
+    def f(r, st, t, k):
+        ch = get(r, st, t)
+        if ch is None:
+            return None
+        F_ = k["p0"] * st.spec.tick if ch.matched else ch.underlying
+        return gex_features(compute(ch, t, F_, st.cfg.gex_flip_range), k, k["atr"] * st.spec.tick)
+    return f

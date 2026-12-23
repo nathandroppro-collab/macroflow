@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from ..timeutil import MIN, SEC, at, hm
 from ..instruments import ROOTS
-from .synthetic import Seg, simulate, to_events, merge, rng, BASE, ALIGN, DEMO_DAY, next_open, regime, LAT
+from .synthetic import Seg, simulate, to_events, merge, rng, BASE, ALIGN, DEMO_DAY, next_open, regime, levels_of
 
 D, V, H = "drift", "vwap", "hold"
 UP = [Seg(4, D, .75, vol=1.2), Seg(22, D, .52, vol=1.1)]                       # tendance d'ouverture, 26 min
@@ -83,6 +83,9 @@ SCENARIOS: dict[str, Scenario] = {s.key: s for s in [
     Scenario("rejet", "Vente avec rejet", "Le MGC baisse, remonte sur son VWAP et le rejette.", {"MES": FLAT, "MNQ": FLAT, "MGC": MGC_DOWN}, {"MGC": (75, "val", 0)}, start="09:32"),
     Scenario("fausse_cassure", "Fausse cassure", "Le MNQ casse le haut de sa plage initiale, revient dedans et invalide.",
              {"MES": FLAT, "MNQ": [Seg(15, H, noise=.6), Seg(10, D, .7, vol=2.0, bias=.2), Seg(3, D, -1.6, vol=1.6, bias=-.25), Seg(12, D, -.4), Seg(20, H)], "MGC": FLAT}, start="09:44", config={"strategy_b": True}),
+    Scenario("cassure", "Cassure et nouveau test (stratégie B)", "Le MES sort de sa plage initiale avec du volume, revient tester le niveau cassé, puis repart.",
+             {"MES": [Seg(15, H, noise=.55), Seg(5, D, .1, noise=.6), Seg(5, D, 1.7, vol=2.6, bias=.24, noise=.4), Seg(3, D, -2.45, vol=.8, noise=.3, bias=-.08), *BOUNCE, *RUN], "MNQ": FLAT, "MGC": FLAT},
+             {"MES": (15, "vah", 1.5)}, start="09:52", config={"strategy_b": True}),
     Scenario("plat", "Marché plat", "Trois marchés sans pente : la stratégie A reste en attente.", {r: FLAT for r in ROOTS}, start="10:20"),
     Scenario("absorption", "Absorption sans confirmation", "Des ventes agressives sont absorbées près du VWAP, mais la barre suivante ne dépasse pas le sommet.",
              {"MES": UP + [Seg(6, V, 1.4, k=.45, vol=.8, noise=.4, bias=-.05), Seg(1, D, -.15, dip=1.7, bias=-.24, vol=3.4, noise=.4), Seg(1, D, -.35, bias=-.08, vol=.8, noise=.3), Seg(3, D, -.5, bias=-.2, vol=1.1), Seg(20, H)], "MNQ": FLAT, "MGC": FLAT},
@@ -106,40 +109,71 @@ SCENARIOS: dict[str, Scenario] = {s.key: s for s in [
 ]}
 
 
-def build(sc: Scenario, states, calendar, cfgs, seed="demo", day=DEMO_DAY):
-    """Événements de la séance courante du scénario, translatés pour approcher les niveaux de la veille."""
+def build(sc: Scenario, prev, window, seed="demo", day=DEMO_DAY):
+    """Événements de la séance courante du scénario, translatés pour approcher les niveaux de la veille.
+
+    prev : {actif: Ticks de la veille} ; window(actif, jour) : fenêtre de référence. Aucun réglage utilisateur n'intervient.
+    """
     out = []
     for root in ROOTS:
-        w = calendar.window(day, cfgs[root])
+        w = window(root, day)
         r = rng(seed, sc.key, root)
-        last = states[root].sessions[-1].minutes[-1].c
-        p0 = next_open(root, last, seed, day)
+        p0 = next_open(root, int(prev[root].tp[-1]), seed, day)
         ext0 = min(w.start, at(day, "08:00"))
         n0 = (w.start - ext0) // MIN
         pre = simulate(root, ext0, [Seg(n0, H, vol=.25, noise=.6)], p0, r, 390, vscale=.35) if n0 else None
         if n0:
             p0 = int(pre.tp[-1])
-        tk = simulate(root, w.start, pad(list(sc.segs[root]), w.slots, r)[:], p0, r, w.slots)
+        tk = simulate(root, w.start, pad(list(sc.segs[root]), w.slots, r), p0, r, w.slots)
         if root in sc.align:
             m, lv, off = sc.align[root]
-            from ..indicators.core import profile_levels
-            L = profile_levels(states[root].sessions[-1].px, cfgs[root].profile_row_ticks, cfgs[root].value_area_pct)
             k = ALIGN[root]
-            sh = round((L[lv] + off * BASE[root][1] - tk.vwap_path[m]) / k) * k
+            sh = round((levels_of(prev[root], root)[lv] + off * BASE[root][1] - tk.vwap_path[m]) / k) * k
             tk.shift(sh)
             if n0:
                 pre.shift(sh)
         if n0:
             tk = pre.concat(tk)
-        ev = to_events(tk, root, f"{sc.key}:{root}:")
-        end = w.end + 5 * MIN
-        ev = [e for e in ev if e[3] < end]
+        ev = [e for e in to_events(tk, root, f"{sc.key}:{root}:") if e[3] < w.end + 5 * MIN]
         if sc.outage and sc.outage[0] == root:
-            a, b = (at(day, x[:5]) + int(x[6:]) * SEC for x in sc.outage[1:])
-            c, n = b, 0                                 # le rattrapage englobe ce qui arrive pendant qu'il s'écoule
-            while (k := sum(1 for e in ev if a <= e[0] < c)) != n:
-                n, c = k, b + k * 200
-            held = [(b + i * 200,) + e[1:] for i, e in enumerate(e for e in ev if a <= e[0] < c)]
-            ev = [e for e in ev if e[0] < a] + [(a, 2, root, a, None, "disconnect")] + held + [(c, 2, root, c, None, "resync")] + [e for e in ev if e[0] >= c]
+            ev = outage(ev, root, *(at(day, x[:5]) + int(x[6:]) * SEC for x in sc.outage[1:]))
         out.append(ev)
     return merge(out)
+
+
+def outage(ev, root, a, b):
+    """Coupure de [a, b[ : messages retenus puis livrés en rafale, encadrés par les commandes de contrôle."""
+    c, n = b, 0                                 # le rattrapage englobe ce qui arrive pendant qu'il s'écoule
+    while (k := sum(1 for e in ev if a <= e[0] < c)) != n:
+        n, c = k, b + k * 200
+    held = [(b + i * 200,) + e[1:] for i, e in enumerate(e for e in ev if a <= e[0] < c)]
+    return [e for e in ev if e[0] < a] + [(a, 2, root, a, None, "disconnect")] + held + [(c, 2, root, c, None, "resync")] + [e for e in ev if e[0] >= c]
+
+
+INCIDENTS = {"coupure": "Coupure du flux puis rattrapage", "trou": "Messages perdus (trou de séquence)", "spread": "Élargissement du spread", "fige": "Cotations figées", "saut": "Saut de prix"}
+
+
+def inject(ev, i, t, root, kind, seconds=60, ticks=4):
+    """Incident simulé sur les événements à venir d'un actif, à partir de l'indice i. Renvoie une nouvelle liste."""
+    if kind not in INCIDENTS:
+        raise ValueError("Incident inconnu")
+    done, todo = ev[:i], ev[i:]
+    mine, rest = [e for e in todo if e[2] == root], [e for e in todo if e[2] != root]
+    end = t + int(seconds) * SEC
+    if kind == "coupure":
+        mine = outage(mine, root, t + 1, end)
+    elif kind == "trou":                         # quelques messages manquent ; la resynchronisation arrive à la fin du délai
+        k = [j for j, e in enumerate(mine) if e[1] in (0, 1)][:7]
+        mine = [e for j, e in enumerate(mine) if j not in set(k)]
+        mine = [e for e in mine if e[0] < end] + [(end, 2, root, end, None, "resync")] + [e for e in mine if e[0] >= end]
+    elif kind == "spread":
+        n = max(1, int(ticks))
+        mine = [(*e[:5], e[5] - n // 2, e[6], e[7] + n - n // 2, e[8]) if e[1] == 0 and e[0] < end else e for e in mine]
+    elif kind == "fige":
+        mine = [e for e in mine if e[1] != 0 or e[0] >= end]
+        if mine:                                 # les numéros retirés ne doivent pas passer pour un trou de séquence
+            mine = [(e[0], e[1], e[2], e[3], None, *e[5:]) if e[1] in (0, 1) else e for e in mine]
+    else:
+        k = int(ticks)
+        mine = [(*e[:5], e[5] + k, e[6], e[7] + k, e[8]) if e[1] == 0 else (*e[:5], e[5] + k, *e[6:]) if e[1] == 1 else e for e in mine]
+    return done + merge([mine, rest])

@@ -3,25 +3,17 @@ from __future__ import annotations
 import threading, time, uuid
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
+from collections import deque
 from ..config import digest, MODEL_FAMILIES, effective
-from ..instruments import ROOTS
+from ..instruments import ROOTS, SPECS
 from ..timeutil import MIN, from_us, NY
 from ..gex import core as G
-from .scanner import analyse, horizon_note, components, H
-from .model import predict, feature_vector, compare, GEX_FEATURES
+from .scanner import analyse, horizon_note, H
+from .model import predict, compare, realized_drift
 from .scoring import SCEN
 
 STAGES = ("Vérification des données", "Lecture des 6 indicateurs", "Calcul par horizon", "Résultats")
 SCORE_VERSION = "A4-1"
-
-
-def gex_features(snap, k, inst_atr):
-    """Variables candidates disponibles à t. Une donnée absente interdit l'usage, elle ne vaut jamais zéro."""
-    if not snap or not snap["ok"] or not snap["signed"] or not snap["gross"] or not snap["flip"]["nearest"] or not snap["call_wall"] or not snap["put_wall"]:
-        return None
-    r = snap["net"] / snap["gross"]
-    d = lambda x: (x - snap["F"]) / inst_atr
-    return [r, d(snap["flip"]["nearest"]), d(snap["call_wall"][0]["strike"]), d(snap["put_wall"][0]["strike"]), snap["dte0_share"], r * k["direction"]]
 
 
 class AnalysisService:
@@ -37,6 +29,8 @@ class AnalysisService:
         self.gex_delay = None
         self.chains: dict[str, dict] = {}       # mode -> actif -> Chain
         self.gex_reads = 0
+        self.gex_cache: dict = {}               # (mode, actif) -> dernier calcul complet
+        self.gex_hist: dict = {}                # (mode, actif) -> niveaux calculés au fil du temps
         self.listeners: list = []
 
     # --- GEX ------------------------------------------------------------------------------------
@@ -44,20 +38,40 @@ class AnalysisService:
         self.gex_reads += 1
         return self.chains.get(rt.mode, {}).get(inst)
 
-    def gex_snapshot(self, rt, inst):
-        """Recalcul dynamique : l'âge des entrées n'est jamais rajeuni."""
+    def gex_live(self, rt, inst):
+        """Recalcul dynamique : expositions et niveaux ont chacun leur cadence. L'âge des entrées n'est jamais rajeuni."""
         ch = self.chain(rt, inst)
         with rt.lock:
             st = rt.eng.states[inst]
-            now, last, cfg = rt.eng.now, st.last, st.cfg
-            F = last * st.spec.tick if last is not None else None
-            t_f = st.last_recv
+            now, cfg, run = rt.eng.now, st.cfg, rt.run
+            px, t_f = (st.last * st.spec.tick if st.last is not None else None), st.last_recv
         if ch is None:
             return None, None, cfg, now
-        live = F and ch.fictive == rt.fictive and ch.matched
-        use = F if live else ch.underlying
-        ch = replace(ch, under_at=t_f) if live else ch
-        return ch, G.compute(ch, now, use, cfg.gex_flip_range, st.spec.tick), cfg, now
+        k = (rt.mode, inst)
+        c = self.gex_cache.get(k)
+        same = c and c["chain"] is ch and c["run"] == run and c["cfg"] == (cfg.gex_flip_range, cfg.gex_strike_s, cfg.gex_level_s) and now >= c["snap"].get("t", 0)
+        live = px and ch.fictive == rt.fictive and ch.matched
+        ch2 = replace(ch, under_at=t_f) if live else ch
+        if same and now - c["snap"].get("t", 0) < cfg.gex_strike_s * 1_000_000:
+            return ch2, c["snap"], cfg, now
+        lv = not same or not c["snap"]["ok"] or now - c["snap"]["levels_t"] >= cfg.gex_level_s * 1_000_000
+        snap = G.compute(ch2, now, px if live else ch.underlying, cfg.gex_flip_range, st.spec.tick, levels=lv)
+        if snap["ok"] and not lv:                # niveaux précédents, avec leur propre heure
+            o = c["snap"]
+            snap.update({q: o[q] for q in ("flip", "call_wall", "put_wall", "levels_t")})
+            for q in snap["cats"]:
+                snap["cats"][q].update({w: o["cats"][q][w] for w in ("call_wall", "put_wall")})
+        self.gex_cache[k] = {"chain": ch, "run": run, "snap": snap, "cfg": (cfg.gex_flip_range, cfg.gex_strike_s, cfg.gex_level_s)}
+        if snap["ok"] and lv:
+            H_ = self.gex_hist.setdefault(k, deque(maxlen=3000))
+            while H_ and (H_[-1]["t"] >= now or H_[-1]["run"] != run):       # retour arrière ou nouvelle source
+                H_.pop()
+            w = lambda x: x[0]["strike"] if x else None
+            H_.append({"t": now, "run": run, "F": snap["F"], "gross": snap["gross"], "net": snap["net"], "flip": snap["flip"]["nearest"], "call": w(snap["call_wall"]), "put": w(snap["put_wall"])})
+        return ch2, snap, cfg, now
+
+    def gex_history(self, rt, inst):
+        return [{a: b for a, b in x.items() if a != "run"} for x in self.gex_hist.get((rt.mode, inst), []) if x["run"] == rt.run]
 
     # --- lancement ------------------------------------------------------------------------------
     def start(self, mode, insts=None, horizons=(5, 30), include_gex=False):
@@ -147,6 +161,17 @@ class AnalysisService:
             self.cache[ck] = r
         r = dict(r)
         self._probabilities(j, st, h, r, rt)
+        return self._freshness(j, st, h, r, rt)
+
+    def _freshness(self, j, st, h, r, rt):
+        """Flux interrompu ou donnée attendue périmée : aucun nouveau score, l'ancien résultat reste daté à part."""
+        age, lim = r["quality"]["age_s"], st.cfg.feed_alert if not (st.cur and st.cur.approx) else 65
+        if st.cur is None or (st.status == "ok" and (age is None or age <= lim)):
+            return r
+        why = {"disconnected": "flux déconnecté", "gap": "messages manquants non réparés"}.get(st.status, f"aucune donnée reçue depuis {age:.0f} s".replace(".", ","))
+        old = next((x | {"t_ref": a["t_ref"]} for a in rt.db.analyses(60) if a["run"] == j["run"] and a["t_ref"] < j["t_ref"] for x in a["rows"] if x["inst"] == r["inst"] and x["horizon"] == h and x.get("scores")), None)
+        r.update(status="bloqué", scores=None, parts=None, dominant=None, undecided=False, contradictory=False, probabilities=None, probabilities_reason="actualisation impossible", band=None, end_time=None, missing=[why], text=f"Actualisation impossible : {why}. Les fiches montrent les dernières barres closes.",
+                 previous=None if old is None else {k: old[k] for k in ("t_ref", "scores", "dominant", "undecided", "contradictory", "gap_points", "p0", "end_time")})
         return r
 
     def _probabilities(self, j, st, h, r, rt):
@@ -157,7 +182,17 @@ class AnalysisService:
         m = None if j["fictive"] else self.common.model(r["inst"], h)
         since = sum(1 for s in st.sessions if m and m.get("test_end") and str(s.day) > m["test_end"]) + 1 if m else 0
         p, why = predict(m, x, doc=j["doc"], day=j["day"], sessions_since=since, fictive=j["fictive"], aggressor=r["quality"]["aggressor"], validity=st.cfg.model_validity)
-        r["probabilities"], r["probabilities_reason"] = p, why
+        if p:                                    # contrôle de dérive sur les prévisions déjà arrivées à échéance
+            seen, done = 0, []
+            for a in sorted(rt.db.analyses(500), key=lambda a: a["t_ref"]):
+                for q in a["rows"]:
+                    if q["inst"] == r["inst"] and q["horizon"] == h and (q.get("probabilities") or {}).get("model_id") == m["model_id"] and (q.get("outcome") or {}).get("class") and q["p0_time"] >= seen:
+                        seen = q["end_time"]
+                        done.append((q["probabilities"]["exact"], q["outcome"]["class"]))
+            bad = realized_drift(m, done)
+            if bad:
+                p, why = None, bad
+        r["probabilities"], r["probabilities_reason"], r["model_age_sessions"] = p, why, since
 
     # --- branche facultative --------------------------------------------------------------------
     def _gex_branch(self, j, rt, gen, end):
@@ -198,9 +233,9 @@ class AnalysisService:
             out["comment"] = self._comment(snap)
         if status == "intégré" and r["status"] == "ok":
             k = r["components"]
-            gx = gex_features(snap, k, r["band"]["points"] / cfg[H[h]["band"]] if r["band"] else 1)
+            gx = G.gex_features(snap, k, k["atr"] * SPECS[i].tick)
             x = [k[q] for q in ("V", "P", "C", "F", "act", "vol")] + [float(q) for q in k["R_parts"]] + gx if gx else None
-            p, w = predict(enr, x, doc=j["doc"], day=j["day"], sessions_since=1, fictive=False, aggressor=r["quality"]["aggressor"])
+            p, w = predict(enr, x, doc=j["doc"], day=j["day"], sessions_since=r["model_age_sessions"], fictive=False, aggressor=r["quality"]["aggressor"])
             if p:
                 out.update(enriched=p, used=True, delta={s: round(p["pct"][s] - r["probabilities"]["pct"][s], 1) for s in SCEN})
             else:

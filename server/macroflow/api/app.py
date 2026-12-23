@@ -24,9 +24,9 @@ from ..adapters.synthetic import DEMO_DAY
 from ..adapters import files as FL
 from ..telemetry.meter import Meter
 from ..analysis.service import AnalysisService
-from ..macro import sources as MS
-from ..macro.model import MacroEvent, standardized
-from ..macro.reaction import reaction
+from ..macro_releases import sources as MS
+from ..macro_calendar.model import MacroEvent, standardized
+from ..event_study.reaction import reaction
 from ..gex import core as G
 from ..backtest import runner as R
 from .runtime import Runtime, MODES
@@ -72,6 +72,10 @@ class ReplayIn(M):
 
 class BotIn(M):
     mode: Mode = "demo"
+    inst: Inst | None = None
+    incident: Literal["coupure", "trou", "spread", "fige", "saut"] | None = None
+    seconds: int = Field(60, ge=5, le=1800)
+    ticks: int = Field(4, ge=-400, le=400)
     policy: Literal["observation", "assisted", "auto"] | None = None
     signal_id: str | None = None
     trade_id: str | None = None
@@ -79,7 +83,7 @@ class BotIn(M):
 
 
 class BacktestIn(M):
-    plan: Literal["single", "exits", "macro", "ablation", "stress", "neighbors", "personal", "optimize", "ohlcv"] = "single"
+    plan: Literal["single", "exits", "macro", "ablation", "stress", "neighbors", "personal", "intrabar", "optimize", "walkforward", "study", "ohlcv"] = "single"
     source: str = "synthetic"
     sessions: int = Field(15, ge=5, le=250)
     exit_mode: Literal["scalping", "day", "hybrid"] | None = None
@@ -87,9 +91,13 @@ class BacktestIn(M):
     date_from: str | None = None
     date_to: str | None = None
     config_id: int | None = None
+    view: Literal["observed", "corrected"] = "observed"
+    train: int = Field(60, ge=5, le=200)
+    test: int = Field(20, ge=5, le=100)
 
 
 class ModelIn(M):
+    include_gex: bool = False
     source: str = "synthetic"
     sessions: int = Field(20, ge=10, le=400)
     instruments: list[Inst] = Field(default_factory=lambda: list(ROOTS))
@@ -130,6 +138,7 @@ class Hub:
         self.meter = Meter()
         self.data = FL.Datasets(var / "datasets")
         self.rts: dict[str, Runtime] = {}
+        self.preps: dict[str, dict] = {m: {"state": "vide", "progress": 0.0, "seconds": None, "cache": None, "sessions": 0} for m in MODES}
         self.lock = threading.RLock()
         self.analysis = AnalysisService(self.rt, self.common, self.meter)
         self.jobs = Jobs(self.common)
@@ -142,16 +151,18 @@ class Hub:
         self.boot = time.time()
         self.closing = False
         threading.Thread(target=self._macro_loop, daemon=True).start()
+        threading.Thread(target=self._gex_loop, daemon=True).start()
 
     def rt(self, mode) -> Runtime:
         with self.lock:
             if mode not in self.rts:
-                r = self.rts[mode] = Runtime(mode, self.dbs[mode], self.common, self.meter, self.data)
+                r = Runtime(mode, self.dbs[mode], self.common, self.meter, self.data, self.preps[mode])
                 if not r.resume():
                     if mode == "replay":
                         r.load({"type": "scenario", "key": "rebond"})
                     else:
                         r.load({"type": "scenario", "key": "demo"})
+                self.rts[mode] = r
             return self.rts[mode]
 
     def do_sync(self, only=None):
@@ -174,9 +185,22 @@ class Hub:
             if a and time.time() - (self.sync["at"] or 0) > max(5, a) * 60:
                 self.do_sync()
 
+    def _gex_loop(self):
+        """Suivi des niveaux gamma hors de la boucle de décision, seulement si une chaîne est chargée et que l'horloge avance."""
+        while not self.closing:
+            time.sleep(1)
+            for m, ch in list(self.analysis.chains.items()):
+                rt = self.rts.get(m)
+                if rt and rt.playing:
+                    for i in list(ch):
+                        try:
+                            self.analysis.gex_live(rt, i)
+                        except Exception:             # facultatif : une erreur ici ne doit rien interrompre
+                            pass
+
     def close(self):
         self.closing = True
-        for r in self.rts.values():
+        for r in list(self.rts.values()):
             r.stop_flag = True
             with r.lock:
                 r.playing = False
@@ -245,6 +269,11 @@ def create_app(var: Path | None = None) -> FastAPI:
         p = psutil.Process()
         return {"name": "MACROFLOW", "version": __version__, "status": "ok", "uptime_s": round(time.time() - hub.boot), "memory_mb": round(p.memory_info().rss / 1e6), "python": platform.python_version(), "os": platform.platform(), "cpu": os.cpu_count(),
                 "real_trading": False, "cost_eur": 0, "network_contacted": sorted(hub.fetch.contacted)}
+
+    @app.get("/prep")
+    def prep(mode: Mode = "demo"):
+        """Avancement de la préparation à froid, lisible pendant le calcul."""
+        return hub.preps[mode] | {"wanted": 25, "minimum": 10}
 
     @app.get("/instruments")
     def instruments():
@@ -395,7 +424,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     # --- Bot et replay --------------------------------------------------------------------------
     @app.post("/bot/{action}")
-    def bot(action: Literal["start", "pause", "resume", "kill", "reconcile", "policy", "confirm", "comment"], b: BotIn):
+    def bot(action: Literal["start", "pause", "resume", "kill", "reconcile", "policy", "confirm", "comment", "incident"], b: BotIn):
         rt = hub.rt(b.mode)
         kw = {}
         if action == "policy":
@@ -406,6 +435,10 @@ def create_app(var: Path | None = None) -> FastAPI:
             kw["signal_id"] = b.signal_id
         if action == "comment":
             kw = {"trade_id": b.trade_id, "comment": b.comment or ""}
+        if action == "incident":
+            if not b.inst or not b.incident:
+                raise ValueError("Actif et type d'incident attendus")
+            kw = {"root": b.inst, "kind": b.incident, "seconds": b.seconds, "ticks": b.ticks}
         ok, msg = rt.command(action, **kw)
         if action == "comment":
             for t in rt.eng.closed:
@@ -531,7 +564,9 @@ def create_app(var: Path | None = None) -> FastAPI:
                 raise ValueError("Des bougies seules ne permettent pas de calculer les six indicateurs : aucun modèle possible")
             origin = {"fictive": bool(m.get("fictive")), "aggressor": "signé" if m["level"] == "A" and m.get("signed_by_source") else "estimé", "rights": bool(m.get("rights")), "dataset": b.source, "version": m["version"]}
             base = R.spec(source=b.source, doc=doc, roots=b.instruments)
-        return {"id": hub.jobs.models(base, origin, b.instruments, b.horizons)}
+        if b.include_gex and b.source != "synthetic" and not hub.data.gex_chains(b.source):
+            raise ValueError("Aucune chaîne d'options datée n'est attachée à ce jeu : importez-la depuis l'onglet Options · GEX")
+        return {"id": hub.jobs.models(base, origin, b.instruments, b.horizons, b.include_gex)}
 
     @app.get("/models")
     def models():
@@ -545,7 +580,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     @app.post("/backtests")
     def backtests(b: BacktestIn):
         doc = hub.common.config(b.config_id)["doc"]
-        base = R.spec(source=b.source, sessions=b.sessions, exit_mode=b.exit_mode, roots=b.roots, doc=doc, **{"from": b.date_from, "to": b.date_to})
+        base = R.spec(source=b.source, sessions=b.sessions, exit_mode=b.exit_mode, roots=b.roots, doc=doc, view=b.view, **{"from": b.date_from, "to": b.date_to})
         if b.plan == "ohlcv":
             if b.source == "synthetic":
                 raise ValueError("La variante OHLCV s'applique à un jeu de bougies importé")
@@ -554,7 +589,11 @@ def create_app(var: Path | None = None) -> FastAPI:
             raise ValueError("Jeu de bougies seules : la stratégie stricte est désactivée. Choisissez la variante OHLCV simplifiée.")
         if b.plan == "optimize":
             return {"id": hub.jobs.optimize(base)}
-        names = {"single": "Test simple", "exits": "Comparaison des sorties", "macro": "Apport du filtre macro", "ablation": "Apport de chaque filtre", "stress": "Coûts et délais", "neighbors": "Paramètres voisins", "personal": "Seuils par actif ou communs"}
+        if b.plan == "walkforward":
+            return {"id": hub.jobs.walkforward(base, b.train, b.test)}
+        if b.plan == "study":
+            return {"id": hub.jobs.study(base)}
+        names = {"single": "Test simple", "exits": "Comparaison des sorties", "macro": "Apport du filtre macro", "ablation": "Apport de chaque filtre", "stress": "Coûts et délais", "neighbors": "Paramètres voisins", "personal": "Seuils par actif ou communs", "intrabar": "Déclenchement intrabougie"}
         return {"id": hub.jobs.backtest(b.plan, base, names[b.plan])}
 
     @app.get("/backtests")
@@ -567,6 +606,12 @@ def create_app(var: Path | None = None) -> FastAPI:
         if not j:
             raise HTTPException(404, "Tâche inconnue")
         return j
+
+    @app.post("/backtests/{i}/open-test")
+    def bt_open(i: str):
+        """Lève le scellé du test final, une seule fois."""
+        hub.jobs.open_test(i)
+        return {"ok": True}
 
     @app.post("/compare-exits")
     def compare_exits(mode: Mode = "demo"):
@@ -631,8 +676,9 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/datasets/{d}/plan")
     def ds_plan(d: str):
-        p = hub.data.plan(d)
-        return {"contracts": {r: {str(k): v for k, v in m.items()} for r, m in p["contracts"].items()}, "block": p["block"], "rolls": p["rolls"], "days": [str(x) for x in p["days"]]}
+        p, m = hub.data.plan(d), hub.data.meta(d)
+        rp = [w for f in m["files"].get("trades", []) for w in f["report"]["warnings"]]
+        return {"agreement": hub.data.check_sides(d), "macro_events": len({x[1] for x in m.get("macro_messages") or []}), "macro_note": m.get("macro_note", ""), "gex": {r: len(c.options) for r, c in hub.data.gex_chains(d).items()}, "corrected": any("corrig" in w or "annul" in w for w in rp), "contracts": {r: {str(k): v for k, v in m.items()} for r, m in p["contracts"].items()}, "block": p["block"], "rolls": p["rolls"], "days": [str(x) for x in p["days"]]}
 
     @app.delete("/datasets/{d}")
     def ds_del(d: str):
@@ -645,7 +691,8 @@ def create_app(var: Path | None = None) -> FastAPI:
         T = {"transactions": "event_time_utc,received_at_utc,venue,instrument_id,sequence,trade_id,price,quantity,aggressor_side,flags\n2026-03-17T14:30:00.120Z,2026-03-17T14:30:00.140Z,CME,MESM6,1,T1,6900.25,3,BUY,\n",
              "cotations": "event_time_utc,received_at_utc,instrument_id,sequence,best_bid,bid_size,best_ask,ask_size\n2026-03-17T14:30:00.100Z,2026-03-17T14:30:00.120Z,MESM6,1,6900.00,12,6900.25,9\n",
              "bougies": "start_utc,end_utc,instrument_id,timeframe,open,high,low,close,volume,is_final\n2026-03-17T14:30:00Z,2026-03-17T14:31:00Z,MESM6,1,6900.00,6901.25,6899.75,6901.00,640,true\n",
-             "macro": "event_id;family;title;period;unit;transform;scheduled;timezone;source;kind;previous;consensus;consensus_at;label\ncpi-2026-03;CPI;CPI mensuel;mars 2026;%;variation mensuelle CVS;2026-04-14T08:30;America/New_York;https://www.bls.gov;major;0.2;0.3;2026-04-13T12:00;estimation personnelle\n",
+             "macro": "event_id;family;title;period;unit;transform;scheduled;timezone;source;country;kind;instruments;previous;previous_revised;consensus;consensus_at;label;known_at;value;official_at;received_at;conference;conference_end\ncpi-exemple;CPI;CPI mensuel (exemple);mars 2026;%;variation mensuelle CVS;2026-04-14T08:30;America/New_York;https://www.bls.gov;US;major;MES|MNQ|MGC;0.2;0.3;0.3;2026-04-13T12:00;estimation personnelle;2026-01-05T09:00;0.4;2026-04-14T08:30:00;2026-04-14T08:30:02;;\n",
+             "series": "series_id,label,theme,unit,period,value,source\nPCE_M,PCE mensuel (exemple),inflation,%,2026-02,0.3,tableau importé\n",
              "options": "option_id,kind,strike,expiry,timezone,multiplier,style,open_interest,oi_date,oi_available_at,implied_volatility,rate,gamma,gamma_unit,value_time,net_dealer,net_method,net_time,source_contract,underlying,underlying_time\nESM6-C6900,C,6900,2026-03-20T16:00,America/New_York,50,european,1200,2026-03-16,2026-03-17T07:00,0.16,0.04,,,2026-03-17T09:59,,,,ESM6,6898.5,2026-03-17T09:59\n",
              "flux": "type,event_time,received_at,instrument,sequence,trade_id,price,quantity,side\nQ,2026-03-17T14:30:00.100Z,,MES-DEMO,1,6900.00,12,6900.25,9\nT,2026-03-17T14:30:00.120Z,,MES-DEMO,2,T1,6900.25,3,BUY\n"}
         if kind not in T:
@@ -659,6 +706,9 @@ def create_app(var: Path | None = None) -> FastAPI:
         rt = hub.rt(mode)
         with rt.lock:
             now = rt.eng.now
+            for e in rt.eng.macro.events.values():
+                if e.received_at is not None and e.displayed_at is None:
+                    e.displayed_at = now
             ev = [e.as_dict() for e in rt.eng.macro.events.values()]
             stat = {r: rt._macro(r) for r in rt.eng.states}
             cfg = rt.eng.cfg["MES"] if "MES" in rt.eng.cfg else next(iter(rt.eng.cfg.values()))
@@ -669,7 +719,7 @@ def create_app(var: Path | None = None) -> FastAPI:
             e["window"] = None if not w else {"start": w[0], "end": w[1], "note": w[2]}
             e["standardized"] = standardized([s for t, s in hist.get(e["family"], []) if t < (e["scheduled"] or 0)], e["surprise"]) if e["surprise"] is not None else None
         pub = sorted(hub.common.calendar(), key=lambda e: e["scheduled"])
-        return {"now": now, "status": stat, "events": sorted(ev, key=lambda e: e["scheduled"] or 0), "public": pub, "links": MS.LINKS}
+        return {"now": now, "known": rt.eng.macro_known, "filter": cfg.macro_filter, "status": stat, "events": sorted(ev, key=lambda e: e["scheduled"] or 0), "public": pub, "links": MS.LINKS}
 
     def _surprises():
         """Surprises fictives antérieures, par famille, pour la standardisation de la démo."""
@@ -701,30 +751,37 @@ def create_app(var: Path | None = None) -> FastAPI:
         return {"ok": ok, "message": msg}
 
     @app.post("/macro/import")
-    def macro_import(token: str, mode: Mode | None = None):
-        """Calendrier ICS ou CSV. Une prévision garde son heure de saisie et son étiquette."""
+    def macro_import(token: str, dataset: str | None = None):
+        """Calendrier ICS ou CSV. Avec `dataset`, il devient le calendrier historique de ce jeu et de lui seul."""
         p = _upload(token)
         if p.suffix == ".ics":
-            return {"ok": True, "count": hub.common.calendar_put("Import ICS", MS.decode_ics(p.read_bytes()))}
-        from zoneinfo import ZoneInfo
+            if dataset:
+                raise ValueError("Un calendrier ICS ne contient ni chiffre ni heure de réception : utilisez le modèle CSV pour un jeu historique")
+            return {"ok": True, "count": hub.common.calendar_put("Import ICS", MS.decode_ics(p.read_bytes())), "errors": []}
+        ev, msgs, err, note = read_macro_csv(p)
+        if dataset:
+            if msgs:
+                hub.data.set_macro(dataset, msgs, note)
+            return {"ok": bool(msgs), "count": len({m[1] for m in msgs}), "errors": err, "note": note}
+        return {"ok": bool(ev), "count": hub.common.calendar_put("Import CSV", ev) if ev else 0, "errors": err, "note": ""}
+
+    @app.post("/macro/import-series")
+    def macro_import_series(token: str, lines: str = "", theme: str = "import"):
+        """Série au modèle CSV, ou tableau CSV du BEA : aperçu des lignes d'abord, import des lignes choisies ensuite."""
+        from ..economic_series.series import parse_series_csv, parse_bea, THEMES
+        p = _upload(token)
         cols, rows = FL.read_rows(p)
-        ev, msgs, err = [], [], []
-        for n, r in enumerate(rows, 2):
-            try:
-                z = ZoneInfo(r.get("timezone") or "America/New_York")
-                t = parse_iso(r["scheduled"], z)
-                k = r.get("kind") or MS.classify(r["title"])[1]
-                if k not in ("major", "fomc", "high", "low"):
-                    raise ValueError(f"importance « {k} » inconnue")
-                e = {"uid": r["event_id"], "title": r["title"], "scheduled": t, "precision": "minute", "family": r["family"], "kind": k, "unit": r.get("unit", ""), "period": r.get("period", ""), "transform": r.get("transform", ""), "link": r.get("source", "")}
-                f = lambda x: float(str(x).replace(",", ".")) if x not in (None, "") else None
-                e["prev_initial"], c = f(r.get("previous")), f(r.get("consensus"))
-                if c is not None:
-                    e["consensus"], e["consensus_at"], e["consensus_label"] = c, parse_iso(r["consensus_at"], z), r.get("label") or "estimation personnelle"
-                ev.append(e)
-            except Exception as ex:
-                err.append({"line": n, "message": str(ex) or type(ex).__name__})
-        return {"ok": bool(ev), "count": hub.common.calendar_put("Import CSV", ev), "errors": err}
+        if "series_id" in cols:
+            S, err = parse_series_csv(rows)
+            return {"ok": bool(S), "kind": "csv", "imported": {k: hub.common.series_import(k, v) for k, v in S.items()}, "errors": err}
+        t = parse_bea(p.read_text("utf-8-sig", "replace"))
+        want = {int(x) for x in lines.split(",") if x.strip().isdigit()}
+        if not want:
+            return {"ok": True, "kind": "bea", "title": t["title"], "unit": t["unit"], "lines": [{"line": x["line"], "label": x["label"], "n": len(x["rows"]), "last": x["rows"][-1]} for x in t["lines"]]}
+        import hashlib
+        h = hashlib.sha256(t["title"].encode()).hexdigest()[:6]
+        done = {f"BEA_{h}_{x['line']}": hub.common.series_import(f"BEA_{h}_{x['line']}", {"label": f"{x['label']} ({t['title'][:60]})", "theme": theme if theme in THEMES else "import", "unit": t["unit"], "source": "BEA, fichier importé", "rows": x["rows"]}) for x in t["lines"] if x["line"] in want}
+        return {"ok": bool(done), "kind": "bea", "imported": done, "errors": []}
 
     @app.get("/macro/releases")
     def macro_releases():
@@ -735,6 +792,9 @@ def create_app(var: Path | None = None) -> FastAPI:
         L = hub.common.series_list()
         meta = {k: {"label": v[0], "theme": v[1], "unit": v[2], "freq": v[3], "sa": v[4], "source": "BLS", "link": f"https://data.bls.gov/timeseries/{k}"} for k, v in MS.SERIES.items()}
         meta |= {k: {"label": v[0], "theme": v[1], "unit": "%", "freq": "quotidien", "sa": None, "source": "Trésor US", "link": "https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics"} for k, v in MS.TREASURY.items()}
+        meta |= hub.common.series_meta()
+        stale = {k: x["stale"] for k, x in zip([y["id"] for y in hub.fetch.status()], hub.fetch.status())}
+        old = {"BLS": stale["bls_api"], "Trésor US": stale["ust_nominal"]}
         out = {}
         for i in filter(None, ids.split(",")):
             if i in ("SPREAD_10_2", "BREAKEVEN_10"):
@@ -742,7 +802,7 @@ def create_app(var: Path | None = None) -> FastAPI:
             else:
                 rows = hub.common.series_get(i)
                 out[i] = MS.transform(rows, how) if i in MS.SERIES else rows
-        return {"available": [{**x, **meta.get(x["id"], {"theme": "import", "unit": "", "freq": "", "sa": None})} for x in L], "derived": [{"id": "SPREAD_10_2", "label": "Écart 10 ans moins 2 ans", "unit": "points de base", "theme": "taux nominaux"}, {"id": "BREAKEVEN_10", "label": "Compensation d'inflation 10 ans (approchée)", "unit": "%", "theme": "taux réels"}],
+        return {"available": [{**x, **meta.get(x["id"], {"theme": "import", "unit": "", "freq": "", "sa": None}), "stale": old.get(x["source"], False)} for x in L], "derived": [{"id": "SPREAD_10_2", "label": "Écart 10 ans moins 2 ans", "unit": "points de base", "theme": "taux nominaux"}, {"id": "BREAKEVEN_10", "label": "Compensation d'inflation 10 ans (approchée)", "unit": "%", "theme": "taux réels"}],
                 "expected": [{"id": k, **v} for k, v in meta.items() if k not in {x["id"] for x in L}], "unavailable": [dict(zip(("label", "theme", "how", "link"), u)) for u in MS.UNAVAILABLE], "data": out}
 
     @app.post("/macro/sync")
@@ -774,7 +834,16 @@ def create_app(var: Path | None = None) -> FastAPI:
             t0 = e.official_at if anchor == "official" else e.received_at
             near = [x.title for x in rt.eng.macro.events.values() if x is not e and x.scheduled and e.scheduled and abs(x.scheduled - e.scheduled) <= 60 * MIN and x.status != "annulé"]
             res = {i: reaction(st, t0, rt.eng.now) for i, st in rt.eng.states.items()}
-        return {"event": e.as_dict(), "anchor": anchor, "t0": t0, "insts": res, "concurrent": near, "note": "Observation descriptive. Simultanéité ne vaut pas causalité."}
+        return {"event": e.as_dict(), "anchor": anchor, "t0": t0, "insts": res, "concurrent": near, "note": "Observation descriptive. Simultanéité ne vaut pas causalité.", "hypothesis": _hypothesis(e)}
+
+    def _hypothesis(e):
+        """Explication possible, étiquetée comme hypothèse et sans effet sur le moteur."""
+        s = e.surprise()
+        if s is None or s == 0:
+            return None
+        t = {"CPI": ("une inflation plus forte que prévu peut faire craindre des taux plus élevés", "une inflation plus faible que prévu peut éloigner la crainte de taux plus élevés"), "NFP": ("un emploi plus fort peut signaler une activité solide, ou des taux plus élevés", "un emploi plus faible peut signaler un ralentissement, ou des taux plus bas"),
+             "RETAIL": ("une consommation plus forte peut soutenir les bénéfices, ou les taux", "une consommation plus faible peut peser sur les bénéfices, ou sur les taux")}.get(e.family)
+        return None if t is None else f"Hypothèse non testée : {t[0] if s > 0 else t[1]}. D'autres causes ont pu jouer au même moment."
 
     @app.get("/macro/brief")
     def macro_brief(mode: Mode = "demo"):
@@ -813,8 +882,9 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/latency")
     def latency():
-        return {"w60": hub.meter.view(60), "w900": hub.meter.view(900), "display": hub.display, "hardware": {"cpu": os.cpu_count(), "machine": platform.machine(), "system": platform.system(), "python": platform.python_version()}, "version": __version__,
-                "note": "Durées locales mesurées sur données fictives ou fichiers locaux. Elles ne disent rien de la vitesse d'un marché réel."}
+        d = hub.meter.drift_ms()
+        return {"w60": hub.meter.view(60), "w900": hub.meter.view(900), "display": hub.display, "clock": {"drift_ms": d, "stable": abs(d) < 1000}, "hardware": {"cpu": os.cpu_count(), "machine": platform.machine(), "system": platform.system(), "python": platform.python_version()}, "version": __version__,
+                "macro": [{"id": x["id"], "name": x["name"], "http_ms": x["http_ms"], "last_ok": x["last_ok"]} for x in hub.fetch.status()], "note": "Durées locales mesurées sur données fictives ou fichiers locaux. Elles ne disent rien de la vitesse d'un marché réel."}
 
     @app.post("/feeds/test")
     def feed_test(sid: str):
@@ -841,9 +911,12 @@ def create_app(var: Path | None = None) -> FastAPI:
     @app.get("/gex")
     def gex(inst: Inst, mode: Mode = "demo"):
         rt = hub.rt(mode)
-        ch, snap, cfg, now = hub.analysis.gex_snapshot(rt, inst)
+        if inst not in rt.eng.states:
+            raise HTTPException(404, "Actif absent de ce jeu de données")
+        ch, snap, cfg, now = hub.analysis.gex_live(rt, inst)
         st, why = G.assess(ch, now, cfg, snap, False, "aucun modèle enrichi validé")
-        return {"inst": inst, "now": now, "status": st, "reason": why, "snapshot": snap, "chain": None if ch is None else {k: v for k, v in asdict(ch).items() if k != "options"} | {"n": len(ch.options)}, "refresh": {"strikes": cfg.gex_strike_s, "levels": cfg.gex_level_s}, "convention": "USD d'équivalent notionnel de couverture pour 1 % du sous-jacent"}
+        return {"inst": inst, "now": now, "status": st, "reason": why, "snapshot": snap, "chain": None if ch is None else {k: getattr(ch, k) for k in ("chain_id", "source", "source_contract", "published", "received_at", "fictive", "matched", "match_note", "oi_universe", "delayed")} | {"n": len(ch.options)},
+                "history": hub.analysis.gex_history(rt, inst), "categories": G.CATS, "refresh": {"strikes": cfg.gex_strike_s, "levels": cfg.gex_level_s}, "convention": "USD d'équivalent notionnel de couverture pour 1 % du sous-jacent"}
 
     @app.post("/gex/demo")
     def gex_demo(mode: Mode = "demo"):
@@ -862,10 +935,12 @@ def create_app(var: Path | None = None) -> FastAPI:
         return {"ok": True}
 
     @app.post("/gex/import")
-    def gex_import(token: str, inst: Inst, mode: Mode = "replay", source: str = "Import local", matched: bool = False, fictive: bool = False, oi_universe: float | None = None):
-        ch, rep = parse_chain(_upload(token), inst, source, matched, fictive, oi_universe)
+    def gex_import(token: str, inst: Inst, mode: Mode = "replay", source: str = "Import local", matched: bool = False, fictive: bool = False, oi_universe: float | None = None, delayed: bool = False, dataset: str | None = None):
+        ch, rep = parse_chain(_upload(token), inst, source, matched, fictive, oi_universe, delayed)
         if ch.options:
             hub.analysis.chains.setdefault(mode, {})[inst] = ch
+            if dataset:                                  # relevés datés, pour l'étude comparative des deux modèles
+                rep["attached"] = hub.data.save_gex(dataset, inst, ch)
         return {"ok": bool(ch.options), "report": rep}
 
     # --- Exports --------------------------------------------------------------------------------
@@ -896,76 +971,123 @@ def create_app(var: Path | None = None) -> FastAPI:
         return "'" + s if s[:1] in "=+-@" else s
 
     # --- Flux d'affichage -----------------------------------------------------------------------
+    KEYS = {**dict.fromkeys(("bot", "equity", "day_pnl", "realized", "risk", "positions", "orders", "proposals", "closed_n", "journal_n", "config"), "risk"), "macro_known": "macro", **dict.fromkeys(("prep", "error", "incomplete"), "health")}
+    TYPES = {"MACRO": "macro", "ALERTE": "macro", "FLUX": "health"}
+    CHANNELS = ("market", "macro", "risk", "health")
+
+    def _slim(j):
+        return {**j, "data": {k: v for k, v in j["data"].items() if k != "conditions"}, "has_conditions": "conditions" in j["data"]}
+
+    def _split(last, s, J):
+        """Différences réparties sur quatre canaux : un client peut n'en suivre qu'une partie."""
+        out = {c: {"d": {}, "journal": []} for c in CHANNELS}
+        for k, v in s.items():
+            if k != "insts" and last.get(k) != v:
+                out[KEYS.get(k, "market")]["d"][k] = v
+        for i, v in s["insts"].items():
+            o = last["insts"].get(i, {})
+            for k, x in v.items():
+                if o.get(k) != x:
+                    out["macro" if k == "macro" else "market"]["d"].setdefault("insts", {}).setdefault(i, {})[k] = x
+        for j in J:
+            out[TYPES.get(j["type"], "risk")]["journal"].append(j)
+        return {c: x for c, x in out.items() if x["d"] or x["journal"]}
+
+    def _local(ws):
+        o = ws.headers.get("origin")
+        return not (o and urlparse(o).hostname not in OK) and (ws.headers.get("host") or "").rsplit(":", 1)[0].strip("[]") in OK
+
     @app.websocket("/stream")
     async def stream(ws: WebSocket):
-        o = ws.headers.get("origin")
-        if (o and urlparse(o).hostname not in OK) or (ws.headers.get("host") or "").rsplit(":", 1)[0].strip("[]") not in OK:
+        if not _local(ws):
             await ws.close(4403); return
         await ws.accept()
-        opt = {"mode": ws.query_params.get("mode", "demo"), "ms": 50}
-        if opt["mode"] not in MODES:
+        opt = {"mode": ws.query_params.get("mode", "demo"), "ms": 50, "full": False}
+        want = [c for c in ws.query_params.get("channels", ",".join(CHANNELS)).split(",") if c in CHANNELS]
+        if opt["mode"] not in MODES or not want:
             await ws.close(4404); return
-        cid = uuid.uuid4().hex[:6]
-        seq = 0
+        cid, seq = uuid.uuid4().hex[:6], 0
 
         async def reader():
             while True:
                 m = await ws.receive_json()
-                if m.get("type") == "ping":
+                k = m.get("type")
+                if k == "ping":
                     await ws.send_json({"ch": "pong", "c0": m.get("c0"), "s1": time.time() * 1000})
-                elif m.get("type") == "rate":
+                elif k == "rate":
                     opt["ms"] = max(20, min(1000, int(m.get("ms", 50))))
-                elif m.get("type") == "resync":
+                elif k == "resync":
                     opt["full"] = True
-                elif m.get("type") == "lat":            # mesures du navigateur, décalage d'horloge estimé et son incertitude
-                    hub.display[cid] = {k: m.get(k) for k in ("rtt_ms", "offset_ms", "uncertainty_ms", "display", "at")}
-                    for v in (m.get("samples") or [])[:200]:
-                        hub.meter.add("serveur_affichage_estime_ms", float(v))
+                elif k == "lat":                        # mesures du navigateur, décalage d'horloge estimé et son incertitude
+                    hub.display[cid] = {q: m.get(q) for q in ("rtt_ms", "offset_ms", "uncertainty_ms", "at")}
+                    for key, name in (("received", "serveur_reception_ms"), ("samples", "serveur_affichage_estime_ms")):
+                        for v in (m.get(key) or [])[:200]:
+                            hub.meter.add(name, float(v))
         rd = asyncio.create_task(reader())
-        last: dict = {}
-        jn = None
+        last, jn, rev, al = {}, 0, -1, -1
+
+        async def send(ch, d, J, reset):
+            nonlocal seq
+            seq += 1
+            b = time.perf_counter()
+            await ws.send_text(json.dumps({"ch": ch, "seq": seq, "ts": time.time() * 1000, "d": d, "journal": J, "journal_reset": reset}, separators=(",", ":"), ensure_ascii=False))
+            hub.meter.add("envoi_ms", (time.perf_counter() - b) * 1000)
         try:
             rt = await asyncio.to_thread(hub.rt, opt["mode"])
-            rev = -1
             while not rd.done():
                 t0 = time.perf_counter()
-                if rt.rev != rev or opt.get("full") or not last:
-                    rev = rt.rev
+                if rt.rev != rev or opt["full"]:
+                    rev, al = rt.rev, rt.alerts
                     s = await asyncio.to_thread(rt.state)
-                    full = not last or opt.pop("full", False) or s["run"] != last.get("run")
+                    hub.meter.add("photographie_ms", (time.perf_counter() - t0) * 1000)
                     n = s["journal_n"]
-                    if jn is None or n < jn or n - jn > 400 or full:
-                        jn, trunc = max(0, n - 200), True      # client lent : reprise par instantané
+                    # premier envoi, demande explicite, nouvelle source ou client trop en retard : reprise par instantané
+                    if not last or opt["full"] or s["run"] != last["run"] or n < jn or n - jn > 400:
+                        opt["full"] = False
+                        J = [_slim(j) for j in rt.eng.journal[max(0, n - 200):n]]
+                        await send("snapshot", s, J, True)
                     else:
-                        trunc = False
-                    d = s if full else {k: v for k, v in s.items() if k != "insts" and last.get(k) != v}
-                    if not full:
-                        ch = {i: {a: b for a, b in v.items() if last["insts"].get(i, {}).get(a) != b} for i, v in s["insts"].items()}
-                        ch = {i: v for i, v in ch.items() if v}
-                        if ch:
-                            d["insts"] = ch
-                    J = [{**j, "data": {k: v for k, v in j["data"].items() if k != "conditions"}, "has_conditions": "conditions" in j["data"]} for j in rt.eng.journal[jn:n]]
-                    jn = n
-                    if d or J:
-                        seq += 1
-                        b = time.perf_counter()
-                        await ws.send_text(json.dumps({"ch": "snapshot" if full else "market", "seq": seq, "ts": time.time() * 1000, "d": d, "journal": J, "journal_reset": trunc}, separators=(",", ":"), ensure_ascii=False))
-                        hub.meter.add("envoi_ms", (time.perf_counter() - b) * 1000)
-                        hub.meter.add("photographie_ms", (b - t0) * 1000)
-                    last = s
-                    # alerte critique : pas d'attente
-                    if any(j["type"] in ("RISQUE", "FLUX", "MACRO") for j in J):
-                        continue
-                await asyncio.sleep(max(.004, opt["ms"] / 1000 - (time.perf_counter() - t0)))
+                        for ch, x in _split(last, s, [_slim(j) for j in rt.eng.journal[jn:n]]).items():
+                            if ch in want:
+                                await send(ch, x["d"], x["journal"], False)
+                    last, jn = s, n
+                end = t0 + opt["ms"] / 1000
+                while rt.alerts == al and (w := end - time.perf_counter()) > 0:      # une alerte critique n'attend pas la cadence visuelle
+                    await asyncio.sleep(min(.015, w))
+                await asyncio.sleep(.002)
         except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
             rd.cancel()
             hub.display.pop(cid, None)
 
+    @app.websocket("/stream/analysis")
+    async def stream_analysis(ws: WebSocket):
+        """Progression d'une analyse, sur un canal distinct du marché."""
+        if not _local(ws):
+            await ws.close(4403); return
+        await ws.accept()
+        i, last = ws.query_params.get("id", ""), None
+        try:
+            while True:
+                r = hub.analysis.get(i)
+                if r is None:
+                    await ws.send_json({"error": "Analyse inconnue"}); break
+                g = [x["gex_status"] for x in r["rows"]]
+                k = (r["stage"], r["status"], len(r["rows"]), tuple(g))
+                if k != last:
+                    last = k
+                    await ws.send_text(json.dumps(r, separators=(",", ":"), ensure_ascii=False))
+                if r["status"] != "en cours" and (not r["include_gex"] or r["status"] == "annulée" or "en attente" not in g):
+                    break
+                await asyncio.sleep(.01)
+            await ws.close()
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+
     @app.get("/channels")
     def channels():
-        return {"stream": "/stream : snapshot, market (différentiel), pong", "macro": "journal type MACRO", "risk": "journal type RISQUE", "health": "journal type FLUX et /latency"}
+        return {"/stream": {"parametres": {"mode": list(MODES), "channels": list(CHANNELS)}, "messages": {"snapshot": "état complet", "market": "prix, indicateurs, horloge", "macro": "calendrier et alertes", "risk": "bot, positions, ordres, limites", "health": "préparation et incidents", "pong": "échange d'horloge"}}, "/stream/analysis": {"parametres": {"id": "identifiant d'analyse"}}}
 
     if DIST.exists():
         app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
@@ -977,7 +1099,60 @@ def create_app(var: Path | None = None) -> FastAPI:
     return app
 
 
-def parse_chain(p: Path, inst, source, matched, fictive, universe):
+def read_macro_csv(p: Path):
+    """(événements pour le calendrier public, messages datés pour un jeu historique, erreurs, note)."""
+    from zoneinfo import ZoneInfo
+    _, rows = FL.read_rows(p)
+    ev, msgs, err, late, guess = [], [], [], 0, 0
+    f = lambda x: float(str(x).replace(",", ".")) if x not in (None, "") else None
+    for n, r in enumerate(rows, 2):
+        try:
+            z = ZoneInfo(r.get("timezone") or "America/New_York")
+            g = lambda k: parse_iso(str(r[k]), z) if r.get(k) not in (None, "") else None
+            eid, title = str(r["event_id"]).strip()[:120], str(r["title"]).strip()[:200]
+            if not eid or not title:
+                raise ValueError("event_id et title obligatoires")
+            t = g("scheduled")
+            if t is None:
+                raise ValueError("heure programmée manquante")
+            fam = (r.get("family") or MS.classify(title)[0]).strip()
+            k = (r.get("kind") or MS.classify(title)[1]).strip()
+            if k not in ("major", "fomc", "high", "low"):
+                raise ValueError(f"importance « {k} » inconnue : major, fomc, high ou low")
+            ins = [x for x in (r.get("instruments") or "").upper().split("|") if x] or list(ROOTS)
+            if set(ins) - set(ROOTS):
+                raise ValueError("instruments : MES, MNQ ou MGC séparés par |")
+            c, ca, v = f(r.get("consensus")), g("consensus_at"), f(r.get("value"))
+            if c is not None and ca is None:
+                raise ValueError("consensus_at obligatoire : une prévision sans date ne prouve rien")
+            lab = (r.get("label") or "estimation personnelle").strip()
+            base = {"family": fam, "title": title, "kind": k, "unit": r.get("unit") or "", "period": r.get("period") or "", "transform": r.get("transform") or "", "scheduled": t, "source": r.get("source") or "Import local", "country": (r.get("country") or "US").strip()[:20], "instruments": ins, "prev_initial": f(r.get("previous"))}
+            conf = g("conference_end")
+            if (r.get("conference") or "").strip().lower() in ("1", "oui", "true") or conf:
+                base["conference"] = True
+            e = {**base, "uid": eid, "precision": "minute", "link": base["source"] if base["source"].startswith("https://") else ""}
+            if c is not None:
+                e.update(consensus=c, consensus_at=ca, consensus_label=lab)
+            ev.append(e)
+            kn = g("known_at")
+            guess += kn is None
+            msgs.append([kn or t - 24 * 60 * MIN, eid, "schedule", base])
+            if c is not None:
+                msgs.append([ca, eid, "consensus", {"value": c, "label": lab}])
+            rc, of = g("received_at"), g("official_at")
+            if v is not None and rc is not None:
+                msgs.append([rc, eid, "release", {"value": v, "prev_revised": f(r.get("previous_revised")), "official_at": of}])
+            else:
+                late += 1
+            if conf:
+                msgs.append([conf, eid, "conference_end", {}])
+        except Exception as ex:
+            err.append({"line": n, "message": f"colonne absente : {ex}" if isinstance(ex, KeyError) else str(ex) or type(ex).__name__})
+    note = " ".join(x for x in (f"{late} annonce(s) sans heure de réception : seul le filtre « calendrier seul » est interprétable." if late else "", f"{guess} annonce(s) sans date de programmation : connue 24 h avant par hypothèse." if guess else "") if x)
+    return ev, msgs, err, note
+
+
+def parse_chain(p: Path, inst, source, matched, fictive, universe, delayed=False):
     """Import d'une chaîne d'options, diagnostic ligne par ligne."""
     from zoneinfo import ZoneInfo
     _, rows = FL.read_rows(p)
@@ -1004,5 +1179,5 @@ def parse_chain(p: Path, inst, source, matched, fictive, universe):
         except Exception as ex:
             err.append({"line": n, "message": str(ex) if str(ex) and not isinstance(ex, KeyError) else f"colonne absente : {ex}"})
     ok = matched and src.upper().startswith(inst)
-    ch = G.Chain("IMP-" + uuid.uuid4().hex[:6], inst, src, opts, und, uat, max([x for o in opts for x in (o.oi_at, o.vol_at) if x] or [now]), source, max((o.oi_date for o in opts), default=""), fictive, ok, "" if ok else f"contrat source {src or 'inconnu'} : référence distincte, strikes non transposés", universe)
+    ch = G.Chain("IMP-" + uuid.uuid4().hex[:6], inst, src, opts, und, uat, min([x for o in opts for x in (o.oi_at, o.vol_at) if x] or [now]), source, max((o.oi_date for o in opts), default=""), fictive, ok, "" if ok else f"contrat source {src or 'inconnu'} : référence distincte, strikes non transposés", universe, delayed)
     return ch, {"rows": len(opts) + len(err), "valid": len(opts), "errors": len(err), "error_lines": err[:200], "source_contract": src, "matched": ok}

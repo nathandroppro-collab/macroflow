@@ -41,6 +41,8 @@ class MacroEvent:
     versions: list = field(default_factory=list)
     fictive: bool = False
     version: int = 0
+    version_released: int = 0       # version de la première publication
+    displayed_at: int | None = None # premier affichage, horloge du jeu
 
     # --- mesures ------------------------------------------------------------------------------
     def frozen_consensus(self):
@@ -72,7 +74,7 @@ class MacroEvent:
             self.consensus_log.append((t, d["value"], d.get("label", "consensus")))
         elif kind == "release":
             if self.received_at is None:
-                self.received_at, self.official_at = t, d.get("official_at")
+                self.received_at, self.official_at, self.version_released = t, d.get("official_at"), self.version
                 self.first_value = d.get("value")
                 self.prev_revised = d.get("prev_revised", self.prev_revised)
             self.value = d.get("value", self.value)

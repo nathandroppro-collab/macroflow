@@ -4,9 +4,10 @@ brut par série = |gamma| x open interest x multiplicateur x F² x 0,01 (concent
 net estimé     = même formule avec la position nette signée des teneurs de marché, jamais déduite de call/put.
 """
 from __future__ import annotations
-from dataclasses import dataclass, field, asdict
-from math import exp, log, sqrt, pi, isfinite, ceil
-from ..timeutil import SEC, ny_date, at, iso
+from dataclasses import dataclass, field, replace
+from math import exp, log, sqrt, pi, isfinite
+import numpy as np
+from ..timeutil import SEC, ny_date, at
 from ..instruments import SPECS
 
 YEAR = 365.0 * 86400 * SEC
@@ -74,7 +75,46 @@ def option_gamma(o: Opt, F, t):
     return None, "option américaine sans gamma fiable" if o.style != "european" else "volatilité et gamma documenté absents"
 
 
-def compute(ch: Chain, t: int, F: float | None = None, flip_range=5.0, tick=None) -> dict:
+def as_of(ch: Chain, t: int) -> Chain:
+    """Chaîne telle que connue à t : pour chaque série, le dernier relevé disponible. Les relevés postérieurs restent comptés à part."""
+    best: dict[str, Opt] = {}
+    later = [o for o in ch.options if (o.vol_at or 0) > t or (o.oi_at or 0) > t]
+    skip = set(map(id, later))
+    dup = []
+    for o in ch.options:
+        if id(o) in skip:
+            continue
+        k = best.get(o.option_id)
+        if k is None:
+            best[o.option_id] = o
+        elif (o.vol_at or 0) > (k.vol_at or 0):
+            best[o.option_id] = o                      # relevé plus récent de la même série
+        elif (o.vol_at or 0) == (k.vol_at or 0):
+            dup.append(o)                              # vrai doublon : même série, même instant
+    return replace(ch, options=list(best.values()) + dup + later)
+
+
+CATS = {"all": "Toutes", "dte0": "0DTE", "other": "Autres échéances"}
+
+
+def _summary(rows, F, tick, signed):
+    by: dict[float, dict] = {}
+    for r in rows:
+        b = by.setdefault(r["strike"], {"strike": r["strike"], "call": 0.0, "put": 0.0, "net": 0.0 if signed else None})
+        b["call" if r["kind"] == "C" else "put"] += r["gross"]
+        if signed:
+            b["net"] += r["net"]
+    strikes = [by[k] for k in sorted(by)]
+
+    def wall(k):
+        m = max((b[k] for b in strikes), default=0)
+        return [] if m <= 0 else [{"strike": b["strike"], "gross": m, "points": round(b["strike"] - F, 4), "ticks": round((b["strike"] - F) / tick, 1), "pct": round(100 * (b["strike"] / F - 1), 3)} for b in strikes if abs(b[k] - m) <= 1e-9 * m]
+    net = sum(r["net"] for r in rows) if signed and rows else None
+    return {"strikes": strikes, "gross": sum(r["gross"] for r in rows), "net": net, "calls": sum(r["gross"] for r in rows if r["kind"] == "C"), "puts": sum(r["gross"] for r in rows if r["kind"] == "P"), "call_wall": wall("call"), "put_wall": wall("put"),
+            "regime": None if net is None else "positif" if net > 0 else "négatif" if net < 0 else "nul", "n": len(rows)}
+
+
+def compute(ch: Chain, t: int, F: float | None = None, flip_range=5.0, tick=None, levels=True) -> dict:
     """Expositions, murs, régime et Gamma Flip à l'instant t. N'utilise que ce qui était disponible à t."""
     F = F or ch.underlying
     tick = tick or SPECS[ch.inst].tick
@@ -84,14 +124,15 @@ def compute(ch: Chain, t: int, F: float | None = None, flip_range=5.0, tick=None
     today = ny_date(t)
     if not F or not isfinite(F) or F <= 0:
         return {"ok": False, "reason": "prix du sous-jacent absent", "rows": [], "excluded": {}}
-    for o in ch.options:
+    c = as_of(ch, t)
+    for o in c.options:
+        if (o.oi_at or 0) > t or (o.vol_at or 0) > t:
+            bad("publiée après l'instant étudié"); continue
         if o.option_id in seen:
             bad("doublon"); continue
         seen.add(o.option_id)
         if o.expiry <= t:
             bad("expirée"); continue
-        if o.oi_at is not None and o.oi_at > t or o.vol_at is not None and o.vol_at > t:
-            bad("publiée après l'instant étudié"); continue
         if o.oi is None or not isfinite(o.oi) or o.oi < 0 or o.strike <= 0 or o.multiplier <= 0:
             bad("données invalides"); continue
         oi_tot += o.oi
@@ -105,62 +146,81 @@ def compute(ch: Chain, t: int, F: float | None = None, flip_range=5.0, tick=None
     if not rows:
         return {"ok": False, "reason": "aucune série exploitable", "rows": [], "excluded": exc}
     signed = all(r["net"] is not None for r in rows)
-    S = lambda f, k="gross": sum(r[k] for r in rows if f(r))
-    by: dict[float, dict] = {}
-    for r in rows:
-        b = by.setdefault(r["strike"], {"strike": r["strike"], "call": 0.0, "put": 0.0, "net": 0.0 if signed else None, "dte0": 0.0})
-        b["call" if r["kind"] == "C" else "put"] += r["gross"]
-        if signed:
-            b["net"] += r["net"]
-        if r["dte0"]:
-            b["dte0"] += r["gross"]
-    strikes = [by[k] for k in sorted(by)]
-
-    def wall(k):
-        m = max((b[k] for b in strikes), default=0)
-        return [] if m <= 0 else [{"strike": b["strike"], "gross": m, "points": round(b["strike"] - F, 4), "ticks": round((b["strike"] - F) / tick, 1), "pct": round(100 * (b["strike"] / F - 1), 3)} for b in strikes if abs(b[k] - m) <= 1e-9 * m]
-    gross = S(lambda r: 1)
-    net = S(lambda r: 1, "net") if signed else None
-    exps = sorted({r["expiry"] for r in rows})
-    heat = {}
+    cats = {"all": _summary(rows, F, tick, signed), "dte0": _summary([r for r in rows if r["dte0"]], F, tick, signed), "other": _summary([r for r in rows if not r["dte0"]], F, tick, signed)}
+    A = cats["all"]
+    heat: dict = {}
     for r in rows:
         heat[(r["strike"], r["expiry"])] = heat.get((r["strike"], r["expiry"]), 0) + r["gross"]
+    known = [o for o in c.options if (o.oi_at or 0) <= t and (o.vol_at or 0) <= t]
+    ages = {"under": ch.under_at, "vol": min((o.vol_at for o in known if o.vol_at), default=None), "oi": min((o.oi_at for o in known if o.oi_at), default=None), "net": min((o.net_at for o in known if o.net_at), default=None) if signed else None}
     uni = ch.oi_universe
-    ages = {"under": ch.under_at, "vol": min((o.vol_at for o in ch.options if o.vol_at), default=None), "oi": min((o.oi_at for o in ch.options if o.oi_at), default=None), "net": min((o.net_at for o in ch.options if o.net_at), default=None) if signed else None}
-    return {"ok": True, "F": F, "t": t, "strikes": strikes, "expiries": exps, "heat": [{"strike": k[0], "expiry": k[1], "gross": v} for k, v in heat.items()], "gross": gross, "net": net, "signed": signed,
-            "calls": S(lambda r: r["kind"] == "C"), "puts": S(lambda r: r["kind"] == "P"), "dte0": S(lambda r: r["dte0"]), "other": S(lambda r: not r["dte0"]), "dte0_share": S(lambda r: r["dte0"]) / gross if gross else None,
-            "call_wall": wall("call"), "put_wall": wall("put"), "regime": None if net is None else "positif" if net > 0 else "négatif" if net < 0 else "nul",
-            "flip": flip(ch, t, F, flip_range, tick) if signed else {"roots": [], "nearest": None, "reason": "signe des positions des teneurs de marché inconnu"},
+    return {"ok": True, "F": F, "t": t, "levels_t": t, "cats": cats, "strikes": A["strikes"], "expiries": sorted({r["expiry"] for r in rows}), "heat": [{"strike": k[0], "expiry": k[1], "gross": v} for k, v in heat.items()], "gross": A["gross"], "net": A["net"], "signed": signed,
+            "calls": A["calls"], "puts": A["puts"], "dte0": cats["dte0"]["gross"], "other": cats["other"]["gross"], "dte0_share": cats["dte0"]["gross"] / A["gross"] if A["gross"] else None, "call_wall": A["call_wall"], "put_wall": A["put_wall"], "regime": A["regime"],
+            "flip": (flip(c, t, F, flip_range, tick) if signed else {"roots": [], "nearest": None, "reason": "signe des positions des teneurs de marché inconnu"}) if levels else None,
             "excluded": exc, "n": len(rows), "coverage_chain": 100 * oi_ok / oi_tot if oi_tot else None, "coverage": 100 * oi_ok / uni if uni else None,
-            "oi_dates": sorted({o.oi_date for o in ch.options if o.oi_date}), "ages_at": ages, "methods": sorted({r["how"] for r in rows}), "net_methods": sorted({o.net_method for o in ch.options if o.net_method})}
+            "oi_dates": sorted({o.oi_date for o in known if o.oi_date}), "ages_at": ages, "methods": sorted({r["how"] for r in rows}), "net_methods": sorted({o.net_method for o in known if o.net_method})}
 
 
-def flip(ch: Chain, t, F, rng_pct=5.0, tick=.25, n=240):
-    """Changements de signe du gamma net, recalculé à chaque prix candidat (volatilité et temps constants)."""
-    O = [o for o in {o.option_id: o for o in ch.options}.values() if o.expiry > t and o.net and o.oi is not None]
+def _net_curve(O, t, iv_scale=1.0):
+    """Gamma net en USD pour 1 %, recalculé à chaque prix candidat (volatilité et temps tenus constants)."""
+    K = np.array([o.strike for o in O]); S = np.array([o.iv for o in O]) * iv_scale; T = np.array([(o.expiry - t) / YEAR for o in O])
+    r = np.array([o.rate or 0.0 for o in O]); w = np.array([o.net * o.multiplier for o in O]) * .01
+    sq = S * np.sqrt(T)
+
+    def f(x):
+        x = np.asarray(x, float).reshape(-1, 1)
+        d1 = (np.log(x / K) + .5 * sq * sq) / sq
+        return (np.exp(-r * T) * np.exp(-.5 * d1 * d1) / np.sqrt(2 * np.pi) / (x * sq) * w * x * x).sum(1)
+    return f
+
+
+def flip(ch: Chain, t, F, rng_pct=5.0, tick=.25, n=240, sensitivity=True):
+    """Changements de signe du gamma net entre F ± rng_pct %. Racines affinées à un tick près."""
+    O = [o for o in {o.option_id: o for o in ch.options if (o.vol_at or 0) <= t and (o.oi_at or 0) <= t}.values() if o.expiry > t and o.net and o.oi is not None]
     if any(not (o.style == "european" and o.iv) for o in O):
         return {"roots": [], "nearest": None, "reason": "gammas non recalculables à chaque prix candidat"}
     if not O:
         return {"roots": [], "nearest": None, "reason": "aucune position nette exploitable"}
-    f = lambda x: sum(exposure(black76_gamma(x, o.strike, (o.expiry - t) / YEAR, o.iv, o.rate) or 0, o.net, o.multiplier, x, True) for o in O)
     lo, hi = F * (1 - rng_pct / 100), F * (1 + rng_pct / 100)
-    xs = [lo + (hi - lo) * i / n for i in range(n + 1)]
-    ys = [f(x) for x in xs]
-    roots = []
-    for a, b, ya, yb in zip(xs, xs[1:], ys, ys[1:]):
-        if ya == 0:
-            roots.append(a); continue
-        if ya * yb < 0:
+
+    def roots(scale):
+        f = _net_curve(O, t, scale)
+        xs = np.linspace(lo, hi, n + 1)
+        ys = f(xs)
+        R = []
+        for i in np.flatnonzero(np.sign(ys[:-1]) * np.sign(ys[1:]) <= 0):
+            a, b, ya = xs[i], xs[i + 1], ys[i]
+            if ya == 0:
+                R.append(a); continue
+            if ys[i + 1] == 0:
+                continue                                # compté comme borne basse de l'intervalle suivant
             while b - a > tick / 2:
                 m = (a + b) / 2
-                ym = f(m)
+                ym = f(m)[0]
                 if ya * ym <= 0:
                     b = m
                 else:
                     a, ya = m, ym
-            roots.append((a + b) / 2)
-    roots = [round(round(r / tick) * tick, 6) for r in roots]
-    return {"roots": roots, "nearest": min(roots, key=lambda r: abs(r - F)) if roots else None, "reason": "" if roots else f"aucun changement de signe entre {lo:.2f} et {hi:.2f}", "curve": [[round(x, 4), y] for x, y in zip(xs[::4], ys[::4])]}
+            R.append((a + b) / 2)
+        return [round(round(r / tick) * tick, 6) for r in R], xs, ys
+    R, xs, ys = roots(1.0)
+    near = lambda L: min(L, key=lambda r: abs(r - F)) if L else None
+    out = {"roots": R, "nearest": near(R), "reason": "" if R else f"aucun changement de signe entre {lo:.2f} et {hi:.2f}", "curve": [[round(float(x), 4), float(y)] for x, y in zip(xs[::4], ys[::4])]}
+    if sensitivity:                                     # sensibilité à une erreur de 10 % sur toutes les volatilités
+        out["sensitivity"] = {"vol_-10%": near(roots(.9)[0]), "vol_+10%": near(roots(1.1)[0])}
+    return out
+
+
+def gex_features(snap, k, atr_points):
+    """Variables candidates connues à t : net/brut, distances en ATR, part 0DTE, interaction avec la pression.
+
+    Une donnée absente rend l'ensemble indisponible : elle ne vaut jamais zéro.
+    """
+    if not snap or not snap["ok"] or not snap["signed"] or not snap["gross"] or snap["flip"]["nearest"] is None or not snap["call_wall"] or not snap["put_wall"] or not atr_points:
+        return None
+    r = snap["net"] / snap["gross"]
+    d = lambda x: (x - snap["F"]) / atr_points
+    return [r, d(snap["flip"]["nearest"]), d(snap["call_wall"][0]["strike"]), d(snap["put_wall"][0]["strike"]), snap["dte0_share"], r * k["direction"]]
 
 
 def assess(ch: Chain | None, t: int, cfg, snap: dict | None, model_ready: bool, model_reason: str) -> tuple[str, str]:

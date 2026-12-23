@@ -78,7 +78,8 @@ class ModeDB(DB):
 class CommonDB(DB):
     DDL = """CREATE TABLE IF NOT EXISTS configs(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, version TEXT, created REAL, doc TEXT);
     CREATE TABLE IF NOT EXISTS series(id TEXT, period TEXT, version INTEGER, value REAL, received REAL, label TEXT, source TEXT, PRIMARY KEY(id, period, version));
-    CREATE TABLE IF NOT EXISTS news(feed TEXT, id TEXT, title TEXT, link TEXT, published INTEGER, received REAL, summary TEXT, PRIMARY KEY(feed, id));
+    CREATE TABLE IF NOT EXISTS news(feed TEXT, id TEXT, title TEXT, link TEXT, published INTEGER, received REAL, summary TEXT, shown REAL, PRIMARY KEY(feed, id));
+    CREATE TABLE IF NOT EXISTS series_meta(id TEXT PRIMARY KEY, label TEXT, theme TEXT, unit TEXT, source TEXT);
     CREATE TABLE IF NOT EXISTS cal(id TEXT, version INTEGER, received REAL, source TEXT, data TEXT, PRIMARY KEY(id, version));
     CREATE TABLE IF NOT EXISTS models(id TEXT PRIMARY KEY, inst TEXT, horizon INTEGER, name TEXT, created REAL, data TEXT);
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, kind TEXT, created REAL, data TEXT);"""
@@ -131,14 +132,23 @@ class CommonDB(DB):
         have = {r[0] for r in self.q("SELECT id FROM news WHERE feed=?", feed)}
         new = [(feed, x["id"], x["title"], x["link"], x["published"], time.time(), x["summary"]) for x in items if x["id"] not in have]
         if new:
-            self.many("INSERT OR IGNORE INTO news VALUES(?,?,?,?,?,?,?)", new)
+            self.many("INSERT OR IGNORE INTO news(feed,id,title,link,published,received,summary) VALUES(?,?,?,?,?,?,?)", new)
         return len(new)
 
     def news(self, limit=60):
-        return [dict(zip(("feed", "id", "title", "link", "published", "received", "summary"), r)) for r in self.q("SELECT * FROM news ORDER BY published DESC LIMIT ?", limit)]
+        """Le premier affichage est daté une seule fois, séparément de la publication et de la réception."""
+        self.q("UPDATE news SET shown=? WHERE shown IS NULL AND rowid IN (SELECT rowid FROM news ORDER BY published DESC LIMIT ?)", time.time(), limit)
+        return [dict(zip(("feed", "id", "title", "link", "published", "received", "summary", "shown"), r)) for r in self.q("SELECT feed,id,title,link,published,received,summary,shown FROM news ORDER BY published DESC LIMIT ?", limit)]
+
+    def series_import(self, sid, d):
+        self.q("INSERT OR REPLACE INTO series_meta VALUES(?,?,?,?,?)", sid, d["label"], d["theme"], d["unit"], d["source"])
+        return self.series_put(sid, d["rows"], d["label"], d["source"])
+
+    def series_meta(self):
+        return {r[0]: {"label": r[1], "theme": r[2], "unit": r[3], "source": r[4], "freq": "import", "sa": None, "link": ""} for r in self.q("SELECT id,label,theme,unit,source FROM series_meta")}
 
     def calendar_put(self, source, evs):
-        from ..macro.sources import classify
+        from ..macro_calendar.ics import classify
         n = 0
         cur = {i: (v, json.loads(d)) for i, v, d in self.q("SELECT id,MAX(version),data FROM cal WHERE source=? GROUP BY id", source)}
         rows = []

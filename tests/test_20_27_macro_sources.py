@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 from helpers import *
 from macroflow.engine.factory import run, scenario_engine
-from macroflow.macro import sources as MS
-from macroflow.macro.model import MacroBook, MacroEvent, standardized
-from macroflow.macro.reaction import reaction
+from macroflow.macro_releases import sources as MS
+from macroflow.macro_calendar.model import MacroBook, MacroEvent, standardized
+from macroflow.event_study.reaction import reaction
 from macroflow.timeutil import hm, PARIS, NY
 ROOT = Path(__file__).resolve().parents[1]
 EX = Path(__file__).parent / "exemples"

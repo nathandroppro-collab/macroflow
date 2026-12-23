@@ -295,7 +295,7 @@ def analyse(st, h: int, now: int, *, gates=None, macro=None, live_quote=True) ->
     sc = k["scores"]
     out.update(status="ok", scores=sc["points"], parts=sc["parts"], raw=sc["raw"], dominant=sc["dominant"], second=sc["second"], gap_points=sc["gap_points"], tie=sc["tie"], undecided=sc["gap_part"] < c.undecided_gap,
                contradictory=k["V"] * k["flux"] < 0 and abs(k["V"]) >= .5 and abs(k["flux"]) >= .5)
-    out["components"] = {q: k[q] for q in ("V", "P", "C", "F", "flux", "act", "vol", "direction", "impulsion", "R", "S", "d")} | {"R_parts": k["R_parts"], "weights": k["weights"], "contrib": k["contrib"], "v_dist": k["v_dist"], "v_slope": k["v_slope"]}
+    out["components"] = {q: k[q] for q in ("V", "P", "C", "F", "flux", "act", "vol", "direction", "impulsion", "R", "S", "d", "atr")} | {"R_parts": k["R_parts"], "weights": k["weights"], "contrib": k["contrib"], "v_dist": k["v_dist"], "v_slope": k["v_slope"]}
     A = _arguments(st, k, cards)
     rng = [t for ok, t in zip(k["R_parts"], ("la pente du VWAP est plate", "le prix reste dans la zone de valeur", "le flux est équilibré", "l'activité et la volatilité restent modérées")) if ok]
     sg = {"hausse": 1, "baisse": -1, "range": 0}[sc["dominant"]]

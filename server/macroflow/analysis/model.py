@@ -225,6 +225,14 @@ def predict(mod: dict | None, x, *, doc, day, sessions_since: int, fictive: bool
     return {"exact": dict(zip(SCEN, map(float, p))), "pct": dict(zip(SCEN, pct_tenths(p))), "dominant": SCEN[i], "bin": b, "model_id": mod["model_id"], "validated_to": mod["test_end"], "n_test": mod["n"][2], "baseline": dict(zip(SCEN, mod["baseline"]))}, ""
 
 
+def realized_drift(mod: dict, done: list[tuple[dict, str]], minimum=30, factor=1.25) -> str:
+    """Contrôle de dérive : Brier réalisé des prévisions arrivées à échéance contre celui du test. Chaîne vide si tout va bien."""
+    if len(done) < minimum:
+        return ""
+    b = sum(sum((p[s] - (s == c)) ** 2 for s in SCEN) for p, c in done) / len(done)
+    return f"dérive : Brier réalisé {b:.3f} sur {len(done)} prévisions, {mod['brier']:.3f} à la validation" if b > factor * mod["brier"] else ""
+
+
 def compare(base: dict, enr: dict) -> tuple[bool, str]:
     """Règle de sélection fixée avant le test : chacun éligible, Brier et perte logarithmique strictement meilleurs."""
     if not base.get("eligible"):
