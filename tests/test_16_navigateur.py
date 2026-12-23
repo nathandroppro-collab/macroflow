@@ -1,0 +1,29 @@
+"""Assertion 16 : bout en bout dans Chromium, avec le vrai serveur dans un processus séparé."""
+import os, shutil, socket, subprocess, sys, time, urllib.request
+from pathlib import Path
+import pytest
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_16_parcours_navigateur(tmp_path):
+    node = shutil.which("node")
+    if not node or subprocess.run([node, "-e", "require('playwright')"], capture_output=True, cwd=ROOT / "tests" / "e2e").returncode:
+        pytest.skip("Node.js et Playwright absents : installez-les pour ce test (npm install playwright)")
+    assert (ROOT / "web/dist/index.html").exists(), "construire l'interface : npm run build"
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+    env = {**os.environ, "MACROFLOW_VAR": str(tmp_path), "PYTHONPATH": str(ROOT / "server")}
+    srv = subprocess.Popen([sys.executable, "-m", "macroflow", "--no-browser", "--port", str(port)], env=env)
+    try:
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/state", timeout=20); break
+            except OSError:
+                time.sleep(.1)
+        out = os.environ.get("MACROFLOW_CAPTURES", "")
+        r = subprocess.run([node, "parcours.cjs", f"http://127.0.0.1:{port}", *([out] if out else [])], cwd=ROOT / "tests" / "e2e", capture_output=True, text=True, timeout=170)
+        print(r.stdout, r.stderr)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert r.stdout.count("ok  ") >= 14
+    finally:
+        srv.terminate(); srv.wait(10)
