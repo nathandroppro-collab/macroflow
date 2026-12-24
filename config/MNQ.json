@@ -1,0 +1,14 @@
+{
+  "actif": "MNQ",
+  "exceptions": {
+    "profile_row_ticks": 8,
+    "d3_min": 0.12,
+    "fp_row_ticks": 4,
+    "fp_min_dominant": 8,
+    "rvol_min": 1.2,
+    "rvol_cum_min": 1.1,
+    "stop_margin": 2,
+    "spread_max": 2,
+    "slippage": 2
+  }
+}

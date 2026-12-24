@@ -24,6 +24,8 @@ export const dayTime = (us: Num) => (us == null ? ND : NYdm.format(D(us)));
 export const local = (sec: Num) => (sec == null ? "jamais" : new Date(sec * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }));
 export const dur = (s: number) => { const a = Math.abs(Math.round(s)), h = Math.floor(a / 3600), m = Math.floor((a % 3600) / 60); return h ? `${h} h ${String(m).padStart(2, "0")}` : m ? `${m} min ${String(a % 60).padStart(2, "0")} s` : `${a} s`; };
 export const big = (x: Num) => (x == null ? ND : Math.abs(x) >= 1e9 ? `${num(x / 1e9, 2)} Md` : Math.abs(x) >= 1e6 ? `${num(x / 1e6, 1)} M` : Math.abs(x) >= 1e4 ? `${num(x / 1e3, 0)} k` : num(x, 0));
+/** Messages du serveur : virgule décimale et symboles lisibles. */
+export const frs = (x: unknown) => String(x).replace(/(\d)\.(\d)/g, "$1,$2").replace(">=", "≥").replace("<=", "≤");
 export const cls = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(" ");
 export const SCN = { hausse: "Hausse", baisse: "Baisse", range: "Range" } as const;
 export type Scn = keyof typeof SCN;

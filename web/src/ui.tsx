@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useId, useRef, useState } from "react";
-import { cls, num, sgn, usd, ny, SCN, Scn } from "./fmt";
+import { cls, num, sgn, usd, ny, SCN, Scn, frs } from "./fmt";
 import { Any, get, saveUi, use } from "./store";
 
 export const Panel = ({ title, right, children, className, pad = true }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string; pad?: boolean }) => <section className={cls("panel", className)}>{(title || right) && <header><h2>{title}</h2><div className="hr">{right}</div></header>}<div className={cls("body", pad && "pad")}>{children}</div></section>;
@@ -35,7 +35,7 @@ export function Modal({ title, close, children, wide }: { title: string; close: 
   useEffect(() => { const d = ref.current!; d.showModal(); return () => d.close(); }, []);
   return <dialog ref={ref} className={cls("modal", wide && "wide")} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => e.target === ref.current && close()}><header><h2 id={id}>{title}</h2><Btn sm kind="ghost" onClick={close} aria-label="Fermer">Fermer</Btn></header><div className="mb">{children}</div></dialog>;
 }
-export const frs = (x: Any) => String(x).replace(/(\d)\.(\d)/g, "$1,$2").replace(">=", "≥").replace("<=", "≤");
+export { frs };
 /** Une condition du moteur : valeur reçue, seuil, et date de sa dernière transition. */
 export const Cond = ({ c }: { c: Any }) => <li className={cls("cond", c.ok ? "ok" : "ko")} title={c.at ? `Mesuré à ${ny(c.at, true)} New York` : undefined}><b aria-label={c.ok ? "rempli" : "non rempli"}>{c.ok ? "✓" : "✕"}</b><div><span>{c.label}</span>{!c.ok && c.action && <small>{c.action}</small>}{c.since && <small className="sc2">{c.ok ? "rempli" : "non rempli"} depuis {ny(c.since)}</small>}</div><div className="cv"><span>{typeof c.value === "number" ? num(c.value, Number.isInteger(c.value) ? 0 : 3).replace(/0$/, "") : frs(c.value ?? "N/D")}</span><small>{frs(c.threshold)} {c.unit}</small></div></li>;
 export const Dl = ({ items }: { items: [ReactNode, ReactNode, string?][] }) => <dl className="dl">{items.map(([a, b, t], i) => <div key={i} title={t}><dt>{a}</dt><dd>{b}</dd></div>)}</dl>;

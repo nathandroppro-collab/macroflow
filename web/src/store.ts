@@ -1,4 +1,5 @@
 import { useSyncExternalStore, useEffect, useState, useCallback, useRef } from "react";
+import { frs } from "./fmt";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Any = any;
 export type Inst = "MES" | "MNQ" | "MGC";
@@ -6,11 +7,11 @@ export type Mode = "demo" | "replay" | "paper";
 export const INSTS: Inst[] = ["MES", "MNQ", "MGC"];
 
 export interface InstState { inst: Inst; name: string; contract: string; last: number | null; bid: number | null; ask: number | null; bid_size: number | null; ask_size: number | null; spread: number | null; change: number | null; change_pct: number | null; vwap: number | null; sigma: number | null; slope: number | null; level: { name: string; price: number; ticks: number } | null; d3: number | null; rvol: number | null; rvol_cum: number | null; atr1: number | null; atr5: number | null; cvd: number | null; coverage: number | null; feed: string; updated: number | null; quote_time: number | null; state: string; why: string; session: boolean; bars: number; live: number[] | null; tick: number; decimals: number; issues: Record<string, number>; macro: Any; auto_blocked: string | null; group: string; exposure: { side: number; qty: number; risk: number } | null }
-export interface State { mode: Mode; mode_label: string; run: string; source: Any; badge: { text: string; kind: string }; fictive: boolean; title: string; now: number; t0: number; t1: number; day: string; playing: boolean; speed: number; bot: { running: boolean; paused: boolean; killed: boolean; policy: string; status: string }; equity: number; start_equity: number; day_pnl: number; realized: number; risk: Any; insts: Partial<Record<Inst, InstState>>; positions: Any[]; orders: Any[]; proposals: Any[]; journal_n: number; closed_n: number; config: string; prep: Any; error: string | null; incomplete: boolean; macro_known: boolean }
+export interface State { mode: Mode; mode_label: string; run: string; source: Any; badge: { text: string; kind: string }; fictive: boolean; title: string; now: number; t0: number; t1: number; day: string; playing: boolean; speed: number; bot: { running: boolean; paused: boolean; killed: boolean; policy: string; status: string }; equity: number; start_equity: number; day_pnl: number; realized: number; risk: Any; insts: Partial<Record<Inst, InstState>>; positions: Any[]; orders: Any[]; proposals: Any[]; journal_n: number; closed_n: number; config: string; prep: Any; error: string | null; incomplete: boolean; macro_known: boolean; advice: { key: string; label: string; value: Any }[] }
 export interface Entry { n: number; t: number; type: string; inst: Inst | null; msg: string; data: Any; has_conditions: boolean }
 
-type Store = { mode: Mode; s: State | null; journal: Entry[]; link: "ok" | "off" | "wait"; inst: Inst; view: string; analysis: Any | null; analysing: boolean; gex: boolean; showGex: boolean; ainst: "all" | Inst; ahor: "5" | "30" | "both"; cross: number | null; toast: { id: number; text: string; kind: "ok" | "err" } | null; detail: { inst: Inst; h: number } | null; focusT: number | null; rate: number; lat: Any; ui: Any; cfgRev: number; prep: Any };
-let st: Store = { mode: "demo", s: null, journal: [], link: "wait", inst: "MES", view: location.hash.slice(2) || "marches", analysis: null, analysing: false, gex: false, showGex: false, ainst: "all", ahor: "both", cross: null, toast: null, detail: null, focusT: null, rate: 50, lat: null, ui: null, cfgRev: 0, prep: null };
+type Store = { stopped: boolean;  mode: Mode; s: State | null; journal: Entry[]; link: "ok" | "off" | "wait"; inst: Inst; view: string; analysis: Any | null; analysing: boolean; gex: boolean; showGex: boolean; ainst: "all" | Inst; ahor: "5" | "30" | "both"; cross: number | null; toast: { id: number; text: string; kind: "ok" | "err" } | null; detail: { inst: Inst; h: number } | null; focusT: number | null; cal: boolean; rate: number; lat: Any; ui: Any; cfgRev: number; prep: Any };
+let st: Store = { stopped: false,  mode: "demo", s: null, journal: [], link: "wait", inst: "MES", view: location.hash.slice(2) || "marches", analysis: null, analysing: false, gex: false, showGex: false, ainst: "all", ahor: "both", cross: null, toast: null, detail: null, focusT: null, cal: false, rate: 50, lat: null, ui: null, cfgRev: 0, prep: null };
 const L = new Set<() => void>();
 export const get = () => st;
 export const set = (p: Partial<Store>) => { st = { ...st, ...p }; L.forEach((f) => f()); };
@@ -95,7 +96,7 @@ export function connect(mode = st.mode) {
     const j = m.journal.length || m.journal_reset ? (m.journal_reset ? m.journal : [...st.journal, ...m.journal]).slice(-600) : st.journal;
     set({ s, journal: j, link: "ok", ...(first && st.analysis && st.analysis.run !== s?.run ? { analysis: null, detail: null } : {}) });
     if (first && s) lastAnalysis(s.run);
-    if (!m.journal_reset) for (const x of m.journal) if (x.type === "ALERTE") { toast(x.msg); if (st.ui?.sound) beep(); }
+    if (!m.journal_reset) for (const x of m.journal) if (x.type === "ALERTE") { toast(frs(x.msg)); if (st.ui?.sound) beep(); }
     if (clock.off != null) {
       const ts = m.ts, r = Date.now() + clock.off - ts;
       if (r > -clock.rtt) recvd.push(Math.max(0, r));
@@ -104,11 +105,20 @@ export function connect(mode = st.mode) {
   };
   w.onclose = () => { if (g !== gen) return; clearInterval(timer); set({ link: "off" }); setTimeout(() => g === gen && connect(st.mode), Math.min(8000, 400 * 2 ** retry++)); };
 }
-export const setRate = (ms: number) => { set({ rate: ms }); ws?.readyState === 1 && ws.send(JSON.stringify({ type: "rate", ms })); };
+export const setRate = (ms: number) => { set({ rate: ms }); saveUi({ rate: ms }); ws?.readyState === 1 && ws.send(JSON.stringify({ type: "rate", ms })); };
 
 /* --- Commandes -------------------------------------------------------------------------------- */
 export const bot = (a: string, extra: Any = {}) => act(async () => { const r = await api(`/bot/${a}`, { mode: st.mode, ...extra }); if (!r.ok) throw new Error(r.message); return r; });
-export const replay = (action: string, extra: Any = {}) => act(() => api("/replay", { mode: st.mode, action, ...extra }));
+export const replay = (action: string, extra: Any = {}) => act(async () => { const r = await api("/replay", { mode: st.mode, action, ...extra }); if (r.message) toast(r.message); return r; });
+/** Active les réglages qu'un scénario étudie, puis le recharge. L'ancien profil reste dans la liste des versions. */
+export const applyAdvice = () => act(async () => {
+  const L = st.s!.advice, { active } = await api("/configs"), d = structuredClone(active.doc);
+  for (const a of L) { d.global[a.key] = a.value; for (const i of INSTS) delete d.overrides?.[i]?.[a.key]; }
+  d.name = `${d.name} + ${L.map((a) => a.label).join(", ")}`.slice(0, 60);
+  await api("/configs", { doc: d, activate: true });
+  await api("/replay", { mode: st.mode, action: "reset" });
+  set({ cfgRev: st.cfgRev + 1 });
+}, "Réglage activé, scénario rechargé");
 let aid = "";
 /** Suit une analyse sur son canal dédié ; se rabat sur des lectures simples si ce canal est coupé. */
 function follow(id: string, on: (a: Any) => void): Promise<void> {
@@ -150,4 +160,6 @@ export async function toggleGex(on: boolean) {
     if (st.gex === on && st.analysis?.id === a.id) set({ analysis: { ...r, click_ms: a.click_ms } });
   } catch { if (on) toast("Analyse trop ancienne : relancez « Analyser maintenant » pour la comparaison GEX", "err"); }
 }
+/** Arrête le serveur local : l'état est enregistré, la page l'annonce et cesse de se reconnecter. */
+export const shutdown = () => act(async () => { await api("/shutdown", {}); gen++; clearInterval(timer); clearInterval(prepT); ws?.close(); set({ stopped: true }); });
 export const saveUi = (p: Any) => { set({ ui: { ...st.ui, ...p } }); api("/profile", p).catch(() => 0); };

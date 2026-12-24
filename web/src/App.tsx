@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { analyse, api, bot, cancelAnalysis, connect, get, go, INSTS, Mode, replay, set, toggleGex, use, Any, act, saveUi } from "./store";
-import { cls, dur, ny, num, paris, day } from "./fmt";
+import { analyse, api, bot, cancelAnalysis, connect, get, go, INSTS, Mode, replay, set, toggleGex, toast, applyAdvice, use, useApi, Any, act, saveUi } from "./store";
+import { cls, dur, ny, num, paris, day, sgn } from "./fmt";
 import { Btn, Modal, Seg, Switch } from "./ui";
 import { Markets } from "./views/markets";
 import { AnalysisView, Detail } from "./views/analysis";
@@ -45,7 +45,7 @@ export function Player() {
   const pos = (s.now - s.t0) / Math.max(1, s.t1 - s.t0), paper = s.mode === "paper", cur = sc.v.find((x) => x.key === s.source.key);
   const seek = (e: React.PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); replay("seek", { t: Math.round(s.t0 + ((e.clientX - r.left) / r.width) * (s.t1 - s.t0)) }); };
   return <div className="player" role="group" aria-label="Lecture du scénario">
-    {s.source.type === "scenario" ? <select aria-label="Scénario" title={cur?.desc} value={s.source.key} onChange={(e) => replay("load", { source: { type: "scenario", key: e.target.value } })}>{sc.v.map((x) => <option key={x.key} value={x.key}>{x.title}</option>)}</select> : <span className="src">{s.title}</span>}
+    {s.source.type === "scenario" ? <select aria-label="Scénario" title={cur?.desc} value={s.source.key} onChange={async (e) => { const k = e.target.value; if (await replay("load", { source: { type: "scenario", key: k } })) toast(sc.v.find((x) => x.key === k)?.desc ?? ""); }}>{sc.v.map((x) => <option key={x.key} value={x.key}>{x.title}</option>)}</select> : <span className="src">{s.title}</span>}
     <Btn kind="on" onClick={() => replay(s.playing ? "pause" : "play")} aria-label={s.playing ? "Pause de la lecture" : "Lecture"}>{s.playing ? "❚❚ Pause" : "► Lecture"}</Btn>
     {!paper && <><Seg label="Vitesse" v={s.speed} set={(v) => replay("speed", { speed: v })} items={SP.map((x) => [x, `${x}×`])} />
       <Btn sm onClick={() => replay("seek", { t: s.now - 60e6 })} title="Restaure l'état une minute plus tôt et relit à l'identique">− 1 min</Btn><Btn sm onClick={() => replay("step", { step: "tick" })}>+ 1 tick</Btn><Btn sm onClick={() => replay("step", { step: "bar" })}>+ 1 bougie</Btn>
@@ -74,6 +74,15 @@ function Welcome({ close }: { close: () => void }) {
     <Btn sm kind="ghost" onClick={() => setStep(!step)}>Ce que la démo ne prouve pas</Btn>{step && <p className="note">Les prix, volumes et annonces de la démo sont inventés par un générateur. Ils servent à vérifier les calculs et le comportement du bot. Aucun gain affiché ne dit quoi que ce soit d'un marché réel.</p>}</Modal>;
 }
 
+const KIND: Record<string, string> = { major: "Majeure", fomc: "FOMC", high: "Élevée", low: "Secondaire" };
+/** Calendrier du jeu en tiroir, pour garder le graphique sous les yeux. */
+function CalDrawer() {
+  const mode = use((x) => x.mode), s = use((x) => x.s!), [d] = useApi(`/macro/calendar?mode=${mode}`, [Math.floor(s.now / 5e6), s.run]), v = (x: Any, u: string) => (x == null ? "N/D" : u === "%" ? `${num(x, 1)} %` : num(x, 0));
+  return <aside className="drawer cal" aria-label="Calendrier économique"><header><div><h2>Calendrier du jeu</h2><p>{s.badge.text}</p></div><div className="row"><Btn sm onClick={() => { set({ cal: false }); go("calendrier"); }}>Onglet complet</Btn><Btn sm kind="ghost" onClick={() => set({ cal: false })}>Fermer</Btn></div></header><div className="db">
+    {INSTS.filter((i) => s.insts[i]).map((i) => { const m = s.insts[i]!.macro; return <p key={i} className={m.blocked ? "am" : "mut"}><b>{i}</b> {m.blocked ? `entrées suspendues${m.until ? ` jusqu'à ${ny(m.until, true)}` : ", fin non confirmée"}` : "entrées autorisées par le calendrier"}</p>; })}
+    <ul className="cl">{(d?.events ?? []).map((e: Any) => <li key={e.event_id} className={e.scheduled < s.now ? "past" : ""}><time><b>{ny(e.scheduled)}</b><small>{paris(e.scheduled)} Paris</small></time><div><b>{e.title}</b> <span className={cls("tag", e.kind !== "low" && "gi")}>{KIND[e.kind]}</span><small>Attendu {v(e.consensus, e.unit)}{e.consensus_label === "estimation personnelle" ? " (estimation personnelle)" : ""} · précédent {v(e.prev_initial, e.unit)}{e.received_at ? <> · publié <b>{v(e.first_value, e.unit)}</b>{e.surprise != null && `, surprise ${sgn(e.surprise, e.unit === "%" ? 1 : 0)}${e.unit === "%" ? " pt" : ""}`}</> : e.scheduled > s.now ? ` · dans ${dur((e.scheduled - s.now) / 1e6)}` : " · en attente de réception"}</small><button className="lk" onClick={() => { set({ focusT: e.official_at ?? e.scheduled, cal: false }); go("marches"); }}>Voir sur le graphique</button></div></li>)}</ul>{!d?.events.length && <p className="mut">Aucune annonce dans ce jeu.</p>}</div></aside>;
+}
+
 function Boot() {
   const p = use((x) => x.prep), pc = Math.round((p?.progress ?? 0) * 100);
   return <div className="boot"><b>Préparation des séances de référence</b><div className="prog"><i style={{ width: `${pc}%` }} /></div><small>{p?.state === "préparation" ? `${pc} %. Cache : ${p.cache}. ${p.wanted} séances antérieures nécessaires au RVOL et à l'ATR.` : "Connexion au serveur local…"}</small></div>;
@@ -86,14 +95,15 @@ function Proposals() {
 }
 
 export function App() {
-  const s = use((x) => x.s), view = use((x) => x.view), t = use((x) => x.toast), detail = use((x) => x.detail), link = use((x) => x.link);
+  const s = use((x) => x.s), view = use((x) => x.view), t = use((x) => x.toast), detail = use((x) => x.detail), cal = use((x) => x.cal), link = use((x) => x.link), stopped = use((x) => x.stopped);
   const [pal, setPal] = useState(false), [wel, setWel] = useState(false), booted = useRef(false);
   useEffect(() => {
     if (booted.current) return; booted.current = true;
-    api("/profile").then((p) => { set({ ui: p, gex: !!p.include_gex, showGex: !!p.show_gex_levels, inst: p.inst ?? "MES" }); if (!p.seen) setWel(true); connect(p.mode ?? "demo"); }).catch(() => connect("demo"));
+    api("/profile").then((p) => { set({ ui: p, gex: !!p.include_gex, showGex: !!p.show_gex_levels, inst: p.inst ?? "MES", rate: p.rate ?? 50 }); if (!p.seen) setWel(true); connect(p.mode ?? "demo"); }).catch(() => connect("demo"));
     const k = (e: KeyboardEvent) => {
       const f = e.target as HTMLElement; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPal(true); return; }
       if (/INPUT|SELECT|TEXTAREA/.test(f.tagName) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape") { set({ detail: null, cal: false }); return; }
       if (e.key === "a") analyse(); else if (e.key === " " && f.tagName !== "BUTTON") { e.preventDefault(); replay(get().s?.playing ? "pause" : "play"); } else if (e.key === "ArrowRight" && f.tagName !== "CANVAS") replay("step", { step: "bar" }); else if (["1", "2", "3"].includes(e.key)) set({ inst: INSTS[+e.key - 1] });
     };
     addEventListener("keydown", k);
@@ -101,16 +111,18 @@ export function App() {
   const V = view === "analyse" ? <AnalysisView /> : view === "atelier" ? <Strategy /> : view === "labo" ? <Lab /> : ["calendrier", "reactions", "conjoncture"].includes(view) ? <Macro tab={view} /> : view === "gex" ? <Gex /> : view === "donnees" || view === "sources" ? <Data tab={view} /> : view === "journal" ? <Journal /> : view === "flux" ? <Flow /> : view === "aide" ? <Help /> : <Markets />;
   const groups = [...new Set(VIEWS.map((v) => v[0]))];
   const m = s?.insts.MES?.macro ?? Object.values(s?.insts ?? {})[0]?.macro, nx = m?.next;
+  if (stopped) return <div className="boot off"><h1>MACROFLOW est arrêté</h1><p>Votre état est enregistré. Fermez cet onglet, puis relancez <b>MACROFLOW.cmd</b> pour reprendre au même endroit.</p></div>;
   return <div className="app"><Top />
     <nav className="rail" aria-label="Fonctions">{groups.map((g) => <div key={g}><h3>{g}</h3>{VIEWS.filter((v) => v[0] === g).map(([, k, c, l]) => <button key={k} aria-current={view === k ? "page" : undefined} onClick={() => go(k)} title={l}><b>{c}</b><span>{l}</span></button>)}</div>)}<button className="kb" onClick={() => setPal(true)}><b>Ctrl K</b><span>Commande</span></button></nav>
     <main className={cls(link === "off" && "stale")}>
-      {link === "off" && <div className="ban">Serveur local injoignable. Les chiffres affichés sont figés ; nouvelle tentative en cours.</div>}
+      {link === "off" && !stopped && <div className="ban">Serveur local injoignable. Les chiffres affichés sont figés ; nouvelle tentative en cours.</div>}
       {s?.error && <div className="ban">Incident du moteur : {s.error}. Entrées bloquées. Rechargez le scénario ou consultez le journal.</div>}
-      {s && <div className="mbar"><Player /><button className={cls("nxt", m?.blocked && "blk")} onClick={() => go("calendrier")}>{m?.blocked ? <><b>Entrées suspendues</b> {m.reason}{m.until ? `, reprise à ${ny(m.until, true)}` : ""}</> : nx ? <><b>{nx.title}</b> dans {dur((nx.scheduled - s.now) / 1e6)}</> : "Aucune annonce à venir dans ce jeu"}</button></div>}
+      {s && <div className="mbar"><Player /><button className={cls("nxt", m?.blocked && "blk")} onClick={() => set({ cal: true })} title="Ouvrir le calendrier sans quitter l'écran">{m?.blocked ? <><b>Entrées suspendues</b> {m.reason}{m.until ? `, reprise à ${ny(m.until, true)} New York, ${paris(m.until, true)} Paris` : ""}</> : nx ? <><b>{nx.title}</b> {ny(nx.scheduled)} New York, {paris(nx.scheduled)} Paris, dans {dur((nx.scheduled - s.now) / 1e6)}</> : s.macro_known ? "Aucune annonce à venir dans ce jeu" : "Aucun calendrier macro pour ce jeu"}</button></div>}
+      {!!s?.advice?.length && <div className="ban tip">Ce scénario étudie un réglage absent de votre profil : {s.advice.map((a) => a.label.toLowerCase()).join(", ")}. <Btn sm onClick={applyAdvice}>Activer et recharger</Btn></div>}
       <Proposals />
       {!s ? <Boot /> : <Suspense fallback={<div className="boot">Chargement…</div>}>{V}</Suspense>}
     </main>
-    {detail && <Detail />}{pal && <Palette close={() => setPal(false)} />}{wel && s && <Welcome close={() => { setWel(false); saveUi({ seen: true }); }} />}
+    {detail && <Detail />}{cal && s && <CalDrawer />}{pal && <Palette close={() => setPal(false)} />}{wel && s && <Welcome close={() => { setWel(false); saveUi({ seen: true }); }} />}
     <div className="toast" role="status" aria-live="polite">{t && <div className={t.kind}>{t.text}</div>}</div></div>;
 }
 export { act };

@@ -269,6 +269,25 @@ def default_doc(name="Profil initial", common=False) -> dict:
     return {"name": name, "global": g, "overrides": ov}
 
 
+def write_files(folder, doc: dict | None = None):
+    """Écrit le profil en quatre fichiers lisibles : global.json, MES.json, MNQ.json, MGC.json."""
+    from pathlib import Path
+    doc, folder = doc or default_doc(), Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    w = lambda n, d: (folder / f"{n}.json").write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", "utf-8")
+    w("global", {"name": doc["name"], "parametres": doc["global"]})
+    for r in ROOTS:
+        w(r, {"actif": r, "exceptions": doc["overrides"][r]})
+
+
+def read_files(folder) -> dict:
+    """Profil de premier démarrage. Un fichier absent ou invalide est signalé, jamais corrigé en silence."""
+    from pathlib import Path
+    folder = Path(folder)
+    g = json.loads((folder / "global.json").read_text("utf-8"))
+    return validate({"name": g["name"], "global": g["parametres"], "overrides": {r: json.loads((folder / f"{r}.json").read_text("utf-8"))["exceptions"] for r in ROOTS}})
+
+
 def effective(doc: dict, root: str) -> Eff:
     e = Eff()
     for p in PARAMS:

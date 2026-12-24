@@ -7,7 +7,7 @@ import threading, time, uuid
 from bisect import bisect_left, bisect_right
 from dataclasses import replace
 from datetime import date
-from ..config import effective, digest
+from ..config import effective, digest, BY_KEY
 from ..instruments import ROOTS, SPECS
 from ..timeutil import MIN, SEC, at, hm, ny_date
 from ..engine.core import Engine, GRACE
@@ -69,6 +69,8 @@ class Runtime:
             self._fresh()
             if self.tail:
                 self._catch_up(resume)
+                if not resume:
+                    self.eng.advance(max(self.eng.now, self._start_time()))
             else:
                 self._run_to(resume["now"] if resume else self._start_time(), resume["cmds"] if resume else [])
             self.speed = 1.0
@@ -86,7 +88,7 @@ class Runtime:
         if s["type"] == "dataset":
             w = [x for x in (self.eng.calendar.window(self.day, self.eng.cfg[r]) for r in self.eng.states) if x]
             return min(x.start for x in w)
-        return int(time.time() * SEC)
+        return int(time.time() * SEC) - self.delay
 
     # --- préparation des états ------------------------------------------------------------------
     def _dataset(self, key, day=None):
@@ -167,14 +169,15 @@ class Runtime:
                 block = self._dataset(s["reference"])[1]["block"] if s.get("reference") else {r: "Fichier sans séances de référence ni référentiel d'échéance : analyse seule" for r in ROOTS}
             pub = [] if self.fictive else self._public_messages()
             self.eng = Engine(self.doc, st, F.CAL, macro=MacroBook(pub), block_auto=block, macro_known=self.fictive or bool(pub), **kw)
-            self.day = ny_date(int(time.time() * SEC))
+            self.delay = max(0, int(float(s.get("delay_s") or 0))) * SEC      # retard annoncé : l'horloge du jeu suit les données, pas le poste
+            self.day = ny_date(int(time.time() * SEC) - self.delay)
             self._wall, self._mono = time.time(), time.monotonic()
         for x in self.eng.states.values():
             x.log_ticks = True
         self.eng.market_rebuilder = None if self.tail else self._rebuild
         self.eng.hooks.append(self._on_minute)
         self.i = 0
-        self.t0 = self.ev[0][0] if self.ev else int(time.time() * SEC)
+        self.t0 = self.ev[0][0] if self.ev else int(time.time() * SEC) - (self.delay if self.tail else 0)
         self.t1 = self.ev[-1][0] if self.ev else self.t0
         self.eng.now = self.t0 - 1
         self.eng.log("FLUX", None, f"Source : {self.badge()['text']}" + (f" (précédente : {self.prev_label})" if self.prev_label else ""), source=s)
@@ -237,7 +240,7 @@ class Runtime:
             self.rev += 1
 
     def step(self, kind, inst=None):
-        """tick | bar | signal | refusal"""
+        """tick | bar | signal | refusal. Renvoie faux, sans bouger, si aucun autre signal ou refus n'existe avant la fin."""
         with self.lock:
             self.playing = False
             e = self.eng
@@ -247,7 +250,7 @@ class Runtime:
             elif kind == "bar":
                 self._to(min(self.t1, (e.now - GRACE) // MIN * MIN + MIN + GRACE))
             else:
-                n = len(e.journal)
+                n, t = len(e.journal), e.now
                 typ = "SIGNAL" if kind == "signal" else "REFUS"
                 seen = [n]
 
@@ -259,10 +262,12 @@ class Runtime:
                     seen[0] = len(e.journal)
                     return any(j["type"] == typ and (inst is None or j["inst"] == inst) for j in new)
                 if not self._to(self.t1, hit):
-                    e.advance(self.t1)
+                    if self.tail is None:             # rien trouvé : retour exact à l'instant de départ, par rejeu
+                        self.seek(t)
+                    return False
             self.persist()
             self.rev += 1
-            return e.now
+            return True
 
     def play(self, on, speed=None):
         with self.lock:
@@ -328,7 +333,7 @@ class Runtime:
                 st.status = "gap"
                 self.eng._cancel_intents(r, "saut d'horloge")
             self.eng.log("FLUX", None, f"Saut d'horloge de {jump:+.1f} s : entrées bloquées jusqu'à resynchronisation")
-        now = max(int(w * SEC), self.eng.now)
+        now = max(int(w * SEC) - self.delay, self.eng.now)
         a = time.perf_counter()
         L = self.tail.poll()
         if L:
@@ -440,7 +445,8 @@ class Runtime:
         if self.src.get("type") == "dataset":
             return {"text": f"REPLAY DU {self.day:%d/%m/%Y}" + (" · FICTIF" if self.fictive else ""), "kind": "replay"}
         if self.src.get("type") == "tail":
-            return {"text": "FICHIER LOCAL · NON VÉRIFIÉ EN DIRECT", "kind": "file"}
+            d = float(self.src.get("delay_s") or 0)
+            return {"text": f"FICHIER LOCAL · DIFFÉRÉ DE {d / 60:g} MIN".replace(".", ",") if d else "FICHIER LOCAL · NON VÉRIFIÉ EN DIRECT", "kind": "file"}
         return {"text": "SYNTHÉTIQUE · DONNÉES FICTIVES" if self.mode == "paper" else "DÉMO FICTIVE", "kind": "demo"}
 
     def inst_state(self, r):
@@ -469,6 +475,11 @@ class Runtime:
     def _macro(self, r):
         return self.eng.macro.status(r, self.eng.now, self.eng.cfg[r])
 
+    def _advice(self):
+        """Réglages étudiés par le scénario et absents du profil actif : sans eux, l'effet annoncé ne se voit pas."""
+        w = SCENARIOS[self.src["key"]].config if self.src.get("type") == "scenario" else {}
+        return [{"key": k, "label": BY_KEY[k].label, "value": v} for k, v in w.items() if any(getattr(c, k) != v for c in self.eng.cfg.values())]
+
     def state(self):
         with self.lock:
             e = self.eng
@@ -489,7 +500,7 @@ class Runtime:
                     "entries": S.entries, "max_entries": e.risk.g.max_entries_day, "losses": S.consec_losses, "budget": round(max(0, e.risk.budget(eq, e.open_risk())["budget"]))}, "insts": {r: self.inst_state(r) for r in e.states}, "positions": pos, "macro_known": e.macro_known,
                     "orders": [{"order_id": o.order_id, "inst": o.inst, "role": o.role, "type": o.typ, "side": o.side, "qty": o.qty, "rem": o.rem, "price": P(o.inst, o.px), "status": o.status, "expires": o.t_expire, "trade_id": o.trade_id} for w in e.broker.work.values() for o in w],
                     "proposals": [{"signal_id": k, "inst": p["inst"], "side": p["signal"].side, "qty": p["signal"].qty, "trigger": P(p["inst"], p["signal"].trigger), "stop": P(p["inst"], p["signal"].stop), "expires": p["expires"]} for k, p in e.proposals.items()],
-                    "journal_n": len(e.journal), "closed_n": len(e.closed), "config": e.version, "prep": self.prep, "error": self.error, "incomplete": e.incomplete}
+                    "journal_n": len(e.journal), "closed_n": len(e.closed), "config": e.version, "prep": self.prep, "error": self.error, "incomplete": e.incomplete, "advice": self._advice()}
 
     def _plan(self, r):
         """Ordre ou position en cours : risque, contrats, distance au stop et plan de sortie."""

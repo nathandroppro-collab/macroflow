@@ -1,7 +1,7 @@
 """Tâches longues (backtests, optimisation, modèles) dans des processus séparés du moteur et de l'interface."""
 from __future__ import annotations
 import os, threading, time, uuid, multiprocessing as mp
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import BrokenExecutor, ProcessPoolExecutor, as_completed
 from ..backtest import runner as R
 from ..config import digest
 
@@ -57,10 +57,12 @@ class Jobs:
         return self.j[i]
 
     def get(self, i):
-        return self.j.get(i) or self.common.job(i)
+        """Copie figée : le calcul en cours peut continuer d'écrire dans l'original pendant l'envoi."""
+        j = self.j.get(i)
+        return {k: list(v) if isinstance(v, list) else v for k, v in dict(j).items()} if j else self.common.job(i)
 
     def list(self):
-        mem = [{k: v[k] for k in ("id", "kind", "title", "status", "done", "total", "created")} for v in self.j.values()]
+        mem = [{k: v[k] for k in ("id", "kind", "title", "status", "done", "total", "created")} for v in list(self.j.values())]
         ids = {m["id"] for m in mem}
         return sorted(mem + [{**x, "title": x["kind"], "status": "archivé"} for x in self.common.jobs() if x["id"] not in ids], key=lambda x: -x["created"])[:40]
 
@@ -71,6 +73,8 @@ class Jobs:
                 job["status"] = "terminé"
             except Exception as ex:
                 import traceback; traceback.print_exc()
+                if isinstance(ex, BrokenExecutor):
+                    self.pool = None                  # un processus interrompu ne condamne pas les études suivantes
                 job["status"], job["error"] = "échec", f"{type(ex).__name__} : {ex}"
             job["seconds"] = round(time.time() - job["created"], 1)
             self.common.job_put(job["id"], job["kind"], job)
@@ -142,13 +146,15 @@ class Jobs:
 
     def open_test(self, i):
         """Ouvre le test final une seule fois, avec le réglage déjà retenu. L'ouverture est datée et définitive."""
-        job = self.get(i)
-        if not job or job["kind"] != "optimize" or not job.get("selected"):
-            raise ValueError("Aucune optimisation terminée à cet identifiant")
-        if not job["split"]["sealed"]:
-            raise ValueError("Le test final de cette étude a déjà été ouvert")
-        job["split"]["sealed"], job["test_opened_at"], job["test"] = False, time.time(), "en cours"
-        self.j[i] = job
+        with self.lock:                               # deux demandes simultanées : une seule ouverture
+            job = self.j.get(i) or self.common.job(i)
+            if not job or job["kind"] != "optimize" or not job.get("selected"):
+                raise ValueError("Aucune optimisation terminée à cet identifiant")
+            if not job["split"]["sealed"]:
+                raise ValueError("Le test final de cette étude a déjà été ouvert")
+            job["split"]["sealed"], job["test_opened_at"], job["test"] = False, time.time(), "en cours"
+            self.j[i] = job
+            self.common.job_put(i, job["kind"], job)  # enregistrée avant le calcul : un arrêt du serveur ne referme pas le test
 
         def go():
             try:

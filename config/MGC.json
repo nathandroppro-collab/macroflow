@@ -1,0 +1,16 @@
+{
+  "actif": "MGC",
+  "exceptions": {
+    "session_start": "08:20",
+    "session_end": "13:30",
+    "first_entry": "08:40",
+    "last_entry": "13:10",
+    "force_flat": "13:25",
+    "profile_row_ticks": 5,
+    "fp_row_ticks": 2,
+    "fp_min_dominant": 3,
+    "rvol_min": 1.15,
+    "stop_margin": 2,
+    "spread_max": 3
+  }
+}

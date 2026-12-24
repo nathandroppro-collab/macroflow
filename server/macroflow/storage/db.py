@@ -2,7 +2,7 @@
 from __future__ import annotations
 import json, sqlite3, threading, time
 from pathlib import Path
-from ..config import default_doc, validate, digest
+from ..config import default_doc, validate, digest, read_files, ConfigError
 
 J = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":"), default=str)
 
@@ -87,7 +87,19 @@ class CommonDB(DB):
     def __init__(self, path):
         super().__init__(path)
         if not self.q("SELECT 1 FROM configs LIMIT 1"):
-            self.set("active", self.config_add(default_doc()))
+            self.set("active", self.config_add(self._first()))
+
+    @staticmethod
+    def _first():
+        """Profil initial lu dans config/ ; à défaut, valeurs du registre."""
+        d = Path(__file__).resolve().parents[3] / "config"
+        try:
+            return read_files(d)
+        except FileNotFoundError:
+            return default_doc()
+        except (ConfigError, ValueError, KeyError) as e:
+            print(f"Profil du dossier config/ ignoré : {e}")
+            return default_doc()
 
     # configurations versionnées, jamais réécrites
     def config_add(self, doc):

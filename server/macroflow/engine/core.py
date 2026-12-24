@@ -304,7 +304,7 @@ class Engine:
         if kind == "release":
             if e.version_released == e.version and e.kind != "low":
                 c, u = e.frozen_consensus(), " %" if e.unit == "%" else ""
-                self.log("ALERTE", None, f"{e.title} : {'N/D' if e.first_value is None else f'{e.first_value:g}{u}'} reçu, attendu {'N/D' if c is None else f'{c[1]:g}{u}'}", event=e.event_id, minutes=0)
+                self.log("ALERTE", None, f"{e.title} : {'communiqué' if e.first_value is None else f'{e.first_value:g}{u}'} reçu, attendu {'N/D' if c is None else f'{c[1]:g}{u}'}", event=e.event_id, minutes=0)
             for i in e.instruments:
                 if i in self.states:
                     self.states[i].event_time = -(-self.now // MIN) * MIN
@@ -420,11 +420,11 @@ class Engine:
             return self._refuse(s, bad)
         if self.policy == "observation":
             s.status, s.reason = "observé", "politique Observation : aucun ordre"
-            self.log("SIGNAL", s.inst, f"Signal {'acheteur' if s.side > 0 else 'vendeur'} observé, sans ordre", signal=s.signal_id, side=s.side, conditions=s.conds)
+            self.log("SIGNAL", s.inst, f"Signal {'acheteur' if s.side > 0 else 'vendeur'} observé, stratégie {s.strat}, sans ordre", signal=s.signal_id, side=s.side, conditions=s.conds)
         elif self.policy == "assisted":
             s.status = "proposé"
             self.proposals[s.signal_id] = {"signal": s, "expires": t + c.entry_valid_min * MIN, "budget": s_bud, "inst": s.inst}
-            self.log("SIGNAL", s.inst, f"Proposition : {'achat' if s.side > 0 else 'vente'} stop {q} à {st.spec.price(s.trigger):.2f}, confirmation requise", signal=s.signal_id, side=s.side, conditions=s.conds)
+            self.log("SIGNAL", s.inst, f"Proposition : {'achat' if s.side > 0 else 'vente'} stop {q} à {st.spec.price(s.trigger):.2f}, stratégie {s.strat}, confirmation requise", signal=s.signal_id, side=s.side, conditions=s.conds)
         else:
             self._place(s, t, s_bud)
 
@@ -461,7 +461,7 @@ class Engine:
                                t_active=now + c.latency_ms * 1000, t_expire=expires or t + c.entry_valid_min * MIN, intent_id=iid)
         self.intents[iid] = {"inst": s.inst, "signal": s, "order": o, "budget": budget, "cents": cents}
         s.status = "ordre en attente"
-        self.log("SIGNAL", s.inst, f"{'Achat' if s.side > 0 else 'Vente'} stop {s.qty} à {st.spec.price(s.trigger):.2f}, stop {st.spec.price(s.stop):.2f}, risque {cents / 100:.2f} USD",
+        self.log("SIGNAL", s.inst, f"{'Achat' if s.side > 0 else 'Vente'} stop {s.qty} à {st.spec.price(s.trigger):.2f}, stop {st.spec.price(s.stop):.2f}, risque {cents / 100:.2f} USD, stratégie {s.strat}",
                  signal=s.signal_id, side=s.side, conditions=s.conds, qty=s.qty)
 
     def _cancel_intents(self, inst, why):

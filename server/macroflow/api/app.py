@@ -1,6 +1,6 @@
 """Serveur local MACROFLOW. Écoute sur la boucle locale, sans compte, sans clé, sans passerelle d'exécution réelle."""
 from __future__ import annotations
-import asyncio, csv, io, json, os, platform, shutil, tempfile, threading, time, uuid
+import asyncio, csv, io, json, os, platform, shutil, sqlite3, tempfile, threading, time, uuid
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -35,7 +35,12 @@ from .jobs import Jobs
 ROOT = Path(__file__).resolve().parents[3]
 DIST = ROOT / "web" / "dist"
 Mode = Literal["demo", "replay", "paper"]
+MAX_UPLOAD = 2 << 30
 Inst = Literal["MES", "MNQ", "MGC"]
+
+
+# famille -> (série BLS, transformation affichée, facteur vers l'unité de l'annonce)
+RELEASE = {"CPI": ("CUSR0000SA0", "mensuel", 1), "PPI": ("WPSFD4", "mensuel", 1), "NFP": ("CES0000000001", "variation", 1000), "JOLTS": ("JTS000000000000000JOL", "niveau", 1000)}
 
 
 class M(BaseModel):
@@ -173,9 +178,37 @@ class Hub:
         def go():
             try:
                 self.sync["report"] = MS.sync(self.fetch, self.common, only=only)
+                self.link_releases()
+            except sqlite3.ProgrammingError:
+                if not self.closing:                  # base fermée pendant l'arrêt : la synchronisation en cours est abandonnée
+                    raise
             finally:
                 self.sync["running"], self.sync["at"] = False, time.time()
         threading.Thread(target=go, daemon=True).start()
+
+    def link_releases(self):
+        """En lecture au présent, rattache une publication reçue à l'annonce prévue. L'heure officielle reste inconnue si la source ne la donne pas."""
+        rt = self.rts.get("paper")
+        if rt is None or rt.tail is None:
+            return 0
+        with rt.lock:
+            due = [(e.event_id, e.family, e.scheduled) for e in rt.eng.macro.events.values() if e.received_at is None and e.status in ("prévu", "reporté") and e.scheduled and e.scheduled <= rt.eng.now]
+        n = 0
+        for eid, fam, t in due:
+            d = None
+            if fam == "FOMC":
+                x = next((x for x in self.common.news(200) if x["feed"] == "fed_monetary" and "fomc statement" in x["title"].lower() and x["published"] and abs(x["published"] - t) <= 6 * 3600 * SEC), None)
+                d = {"value": None, "official_at": x["published"]} if x else None
+            elif fam in RELEASE:
+                sid, how, k = RELEASE[fam]
+                raw = self.common.series_get(sid)
+                if raw and raw[-1]["version"] == 1 and raw[-1]["received"] * SEC >= t:
+                    v = MS.transform(raw, how)
+                    d = {"value": round(v[-1]["value"] * k, 6), "official_at": None} if v and v[-1]["period"] == raw[-1]["period"] else None
+            if d:
+                rt.command("macro", event_id=eid, kind="release", data=d)
+                n += 1
+        return n
 
     def _macro_loop(self):
         """Rafraîchissement facultatif, dans un fil séparé du moteur."""
@@ -205,7 +238,10 @@ class Hub:
             with r.lock:
                 r.playing = False
                 r.persist(True)
+            r.thread.join(2)
         self.jobs.close()
+        for d in (self.common, *self.dbs.values()):   # referme proprement les fichiers : var/ peut être copié ou supprimé
+            d.close()
 
 
 def create_app(var: Path | None = None) -> FastAPI:
@@ -267,7 +303,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     @app.get("/health")
     def health():
         p = psutil.Process()
-        return {"name": "MACROFLOW", "version": __version__, "status": "ok", "uptime_s": round(time.time() - hub.boot), "memory_mb": round(p.memory_info().rss / 1e6), "python": platform.python_version(), "os": platform.platform(), "cpu": os.cpu_count(),
+        return {"name": "MACROFLOW", "version": __version__, "status": "ok", "uptime_s": round(time.time() - hub.boot), "memory_mb": round(p.memory_info().rss / 1e6), "cpu_s": round(sum(p.cpu_times()[:2]), 3), "python": platform.python_version(), "os": platform.platform(), "cpu": os.cpu_count(),
                 "real_trading": False, "cost_eur": 0, "network_contacted": sorted(hub.fetch.contacted)}
 
     @app.get("/prep")
@@ -398,7 +434,7 @@ def create_app(var: Path | None = None) -> FastAPI:
         c = hub.common.config(i)
         if b.activate:
             hub.common.set("active", i)
-            for m, rt in hub.rts.items():
+            for m, rt in list(hub.rts.items()):
                 if b.mode in (None, m) and rt.eng.version != c["version"]:
                     rt.command("config", doc=c["doc"])
         return c
@@ -407,7 +443,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     def cfg_activate(i: int):
         c = hub.common.config(i)
         hub.common.set("active", i)
-        for rt in hub.rts.values():
+        for rt in list(hub.rts.values()):
             if rt.eng.version != c["version"]:
                 rt.command("config", doc=c["doc"])
         return c
@@ -458,6 +494,8 @@ def create_app(var: Path | None = None) -> FastAPI:
                 p = Path(s.get("path", ""))
                 if b.mode != "paper" or not p.is_file() or p.suffix.lower() not in (".csv", ".txt"):
                     raise ValueError("Un fichier CSV local existant est attendu, en mode Simulation continue")
+                if not 0 <= float(s.get("delay_s") or 0) <= 86400:
+                    raise ValueError("Retard annoncé : entre 0 et 24 heures")
             if b.mode == "demo" and s.get("type") != "scenario":
                 raise ValueError("La démo n'accepte que des scénarios fictifs ; utilisez le mode Replay")
             rt.load(s)
@@ -468,7 +506,8 @@ def create_app(var: Path | None = None) -> FastAPI:
         elif a == "pause":
             rt.play(False)
         elif a == "step":
-            rt.step(b.step or "bar", b.inst)
+            if not rt.step(b.step or "bar", b.inst):
+                return rt.state() | {"message": f"Aucun autre {'signal' if b.step == 'signal' else 'refus'} d'ici la fin. L'heure affichée n'a pas changé."}
         elif a == "seek":
             if b.t is None:
                 raise ValueError("Instant manquant")
@@ -639,8 +678,13 @@ def create_app(var: Path | None = None) -> FastAPI:
             if time.time() - old.stat().st_mtime > 86400:
                 old.unlink(missing_ok=True)
         tok = uuid.uuid4().hex + ext
+        size = 0
         with (hub.uploads / tok).open("wb") as f:
             while b := await file.read(1 << 20):
+                size += len(b)
+                if size > MAX_UPLOAD:
+                    f.close(); (hub.uploads / tok).unlink()
+                    raise ValueError("Fichier trop volumineux : 2 Go au maximum, découpez-le par période")
                 f.write(b)
         if ext == ".ics":
             ev = MS.decode_ics((hub.uploads / tok).read_bytes())
@@ -872,9 +916,9 @@ def create_app(var: Path | None = None) -> FastAPI:
     @app.get("/feeds/status")
     def feeds():
         rows = []
-        for m, rt in hub.rts.items():
+        for m, rt in list(hub.rts.items()):
             for i, st in rt.eng.states.items():
-                rows.append({"mode": m, "inst": i, "contract": st.contract_id, "provider": "Générateur MACROFLOW" if rt.src.get("type") == "scenario" else "Import local" if rt.src.get("type") == "dataset" else "Fichier local en continu", "status": "DÉMO" if rt.fictive else "HISTORIQUE" if rt.src.get("type") == "dataset" else "NON VÉRIFIÉ",
+                rows.append({"mode": m, "inst": i, "contract": st.contract_id, "provider": "Générateur MACROFLOW" if rt.src.get("type") == "scenario" else "Import local" if rt.src.get("type") == "dataset" else "Fichier local en continu", "status": "DÉMO" if rt.fictive else "HISTORIQUE" if rt.src.get("type") == "dataset" else "DIFFÉRÉ" if rt.src.get("delay_s") else "NON VÉRIFIÉ",
                              "depth": "transactions signées + meilleures cotations" if st.signed else "bougies OHLCV", "feed": st.status, "last": max(x for x in (st.last_recv, st.q_recv, 0) if x is not None) or None, "now": rt.eng.now, "queue": 0 if rt.tail else None, "delay": 0 if rt.fictive else rt.src.get("delay_s"), "issues": st.issues,
                              "message": "réception confirmée" if st.last_recv else "connecté sans message vérifié", "authorization": "données fictives" if rt.fictive else "déclarée par l'utilisateur"})
         return {"market": rows, "macro": hub.fetch.status(), "sync": hub.sync, "allowed_domains": sorted(MS.ALLOWED), "contacted": sorted(hub.fetch.contacted), "datasets": hub.data.list(),
@@ -904,7 +948,11 @@ def create_app(var: Path | None = None) -> FastAPI:
         with rt.lock:
             if rt.tail is None:
                 return {"ok": True, "message": "Source locale lue depuis le disque : rien à reconnecter"}
-            rt.eng._control(next(iter(rt.eng.states)), rt.eng.states[next(iter(rt.eng.states))], "resync")
+            for i, st in rt.eng.states.items():
+                if st.status != "ok":
+                    rt.eng._control(i, st, "resync")
+            rt.alerts += 1
+            rt.rev += 1
         return {"ok": True, "message": "Lecture reprise au dernier point de contrôle"}
 
     # --- GEX ------------------------------------------------------------------------------------
@@ -1084,6 +1132,15 @@ def create_app(var: Path | None = None) -> FastAPI:
             await ws.close()
         except (WebSocketDisconnect, RuntimeError):
             pass
+
+    @app.post("/shutdown")
+    def shutdown():
+        """Arrêt propre demandé depuis ce poste : l'état est enregistré avant la fermeture."""
+        s = getattr(app.state, "server", None)
+        if s is None:
+            raise ValueError("Arrêt à distance indisponible : fermez la fenêtre du serveur")
+        s.should_exit = True
+        return {"ok": True}
 
     @app.get("/channels")
     def channels():

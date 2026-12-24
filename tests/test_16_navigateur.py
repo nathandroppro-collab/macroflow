@@ -33,5 +33,9 @@ def test_16_parcours_navigateur(tmp_path):
     browse(tmp_path, "parcours.cjs", minimum=14)
 
 
+def test_16_guide_navigateur(tmp_path):
+    browse(tmp_path, "guide.cjs", minimum=13)
+
+
 def test_16_imports_navigateur(tmp_path):
     browse(tmp_path, "imports.cjs", str(ROOT / "samples"), minimum=9)
