@@ -174,6 +174,23 @@ def test_26_quota_429_conditions_et_decodeurs(tmp_path):
     assert len(calls) == n and next(s for s in f.status() if s["id"] == "ust_nominal")["status"] == "HORS LIGNE"
     with pytest.raises(MS.SourceError, match="non autorisé"):
         f.get("bls_api", url="https://example.com/x")
+    # site du BLS : refus des programmes anonymes, contact facultatif transmis à lui seul
+    ans["r"] = (403, {}, b"Access Denied")
+    with pytest.raises(MS.TermsChanged, match="contact identifiable"):
+        f.get("bls_ics")
+    n = len(calls)
+    with pytest.raises(MS.TermsChanged):
+        f.get("bls_ics")
+    assert len(calls) == n and all(h["User-Agent"] == "macroflow-local/2.3" for _, h in calls)
+    for bad in ("a b@c.fr", "x\r\nCookie: 1", "(c)"):
+        with pytest.raises(ValueError):
+            f.set_contact(bad)
+    f.set_contact("contact@exemple.fr"); clk[0] += 1e6
+    ans["r"] = (200, {}, (EX / "calendrier.ics").read_bytes()); f.get("bls_ics")
+    assert calls[-1][1]["User-Agent"] == "macroflow-local/2.3 (contact@exemple.fr)"
+    ans["r"] = (200, {}, (EX / "fed.xml").read_bytes()); f.get("fed_monetary")
+    assert calls[-1][1]["User-Agent"] == "macroflow-local/2.3" and "exemple.fr" not in json.dumps(f.status())
+    f.set_contact("")
     # quota local
     ans["r"] = (200, {}, (EX / "bls.json").read_bytes())
     for _ in range(20):
@@ -195,6 +212,12 @@ def test_26_quota_429_conditions_et_decodeurs(tmp_path):
     db = CommonDB(tmp_path / "c.sqlite")
     db.series_put("UST10Y", [{"period": r["date"], "value": r["BC_10YEAR"]} for r in t], "", ""); db.series_put("UST2Y", [{"period": r["date"], "value": r["BC_2YEAR"]} for r in t], "", "")
     assert MS.curve_metrics(db)["spread_10_2_bp"][-1]["value"] == pytest.approx(66)
+    # le BLS répond « 200 » avec un refus de quota dans le corps : ni réussite affichée, ni nouvel appel avant le lendemain
+    seen = []
+    q = MS.Fetcher(tmp_path / "q", clock=lambda: clk[0], transport=lambda u, h: seen.append(u) or (200, {}, b'{"status":"REQUEST_NOT_PROCESSED","message":["daily threshold reached"],"Results":{}}'))
+    r = [MS.sync(q, db, only=["bls_api"])[0] for _ in range(2)]; z = next(s for s in q.status() if s["id"] == "bls_api")
+    assert not r[0]["ok"] and r[0]["message"] == "Quota quotidien du BLS atteint" and "Prochain essai" in r[1]["message"] and len(seen) == 1
+    assert z["last_ok"] is None and z["status"] == "HORS LIGNE" and z["next_ok"] > clk[0]
 
 
 def test_27_audit_dependances_domaines_couts():

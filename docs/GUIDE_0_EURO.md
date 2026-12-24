@@ -44,6 +44,8 @@ Onglet **Conjoncture**, bouton **Synchroniser les sources gratuites**. Rien n'es
 
 Chaque source a un quota local plus strict que sa limite publiée et un cache daté. Quota atteint : les appels cessent, la date du prochain essai s'affiche, les données en cache restent visibles et marquées « ancien ».
 
+**Calendrier et flux RSS du BLS.** Son site refuse les programmes qui n'indiquent aucun contact. Deux solutions gratuites : télécharger le fichier ICS avec votre navigateur puis l'importer, ou saisir un contact facultatif dans **Sources et latence**. Ce contact reste sur votre PC et n'est envoyé qu'au BLS. Son API de données (CPI, emploi, PPI) n'est pas concernée.
+
 À importer vous-même, gratuitement : PCE et PIB depuis les tableaux du BEA, ventes au détail, allocations chômage, calendriers ICS ou CSV. Le détail est dans [SOURCES.md](SOURCES.md).
 
 ## Ce que les données gratuites ne permettent pas

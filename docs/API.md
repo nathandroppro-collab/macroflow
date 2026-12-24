@@ -269,6 +269,10 @@ Paramètres : `auto_min` (entier ou nul), `run` (booléen)
 
 **GET /macro/sync** : État de la dernière synchronisation.
 
+**POST /macro/contact** : Contact facultatif, conservé sur ce poste et transmis au seul BLS, dont le site refuse les programmes anonymes.
+  
+Corps : [ContactIn](#contactin)
+
 **POST /macro/sources/{sid}/reset** : Réactive une source arrêtée après vérification de ses conditions.
   
 Paramètres : `sid` (texte, obligatoire)
@@ -428,6 +432,14 @@ Un champ inconnu est refusé.
 
 Un champ inconnu est refusé.
 
+### ContactIn
+
+| Champ | Type | Défaut |
+|---|---|---|
+| `contact` | texte | `""` |
+
+Un champ inconnu est refusé.
+
 ### GexIn
 
 | Champ | Type | Défaut |
@@ -519,8 +531,8 @@ Réponse 200 :
  "version": "2.3.0",
  "status": "ok",
  "uptime_s": 4,
- "memory_mb": 312,
- "cpu_s": 4.65,
+ "memory_mb": 313,
+ "cpu_s": 4.46,
  "python": "3.12.3",
  "os": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
  "cpu": 4,
@@ -538,7 +550,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-de5b34",
+ "run": "demo-demo-7cd4d0",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -650,11 +662,11 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-4b7ea24326"
+ "id": "A-3d227cb54a"
 }
 ```
 
-### GET /analyses/A-4b7ea24326
+### GET /analyses/A-3d227cb54a
 
 Lecture du résultat.
 
@@ -662,7 +674,7 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-4b7ea24326",
+ "id": "A-3d227cb54a",
  "status": "terminée",
  "stage": 3,
  "stages": [
@@ -670,7 +682,7 @@ Réponse 200 :
   "… 3 autres"
  ],
  "mode": "demo",
- "run": "demo-demo-de5b34",
+ "run": "demo-demo-7cd4d0",
  "t_ref": 1773756000100001,
  "badge": {
   "text": "DÉMO FICTIVE",
@@ -681,7 +693,7 @@ Réponse 200 :
  "model_config": "b958a00e9c71",
  "score_version": "A4-1",
  "include_gex": false,
- "first_ms": 2.0755,
+ "first_ms": 2.3763,
  "…": "6 autres champs"
 }
 ```
@@ -734,7 +746,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-de5b34",
+ "run": "demo-demo-7cd4d0",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -769,7 +781,7 @@ Réponse 200 :
 ```json
 [
  {
-  "order_id": "O:demo-demo-de5b34:MES:A:L:1773756120:E",
+  "order_id": "O:demo-demo-7cd4d0:MES:A:L:1773756120:E",
   "inst": "MES",
   "role": "entry",
   "side": 1,
@@ -781,7 +793,7 @@ Réponse 200 :
   "t_active": 1773756240250000,
   "t_expire": 1773756360000000,
   "trade_id": null,
-  "intent_id": "I:demo-demo-de5b34:MES:A:L:1773756120",
+  "intent_id": "I:demo-demo-7cd4d0:MES:A:L:1773756120",
   "status": "accepté",
   "…": "5 autres champs"
  }
@@ -795,7 +807,7 @@ Réponse 200 :
 ```json
 [
  {
-  "signal_id": "demo-demo-de5b34:MES:A:L:1773756120",
+  "signal_id": "demo-demo-7cd4d0:MES:A:L:1773756120",
   "inst": "MES",
   "strat": "A",
   "side": 1,
@@ -822,7 +834,7 @@ Requête :
 
 ```json
 {
- "token": "a2f81591b6174761ae81274d3edb5e88.csv",
+ "token": "678aac176336476cb9d1d9cf0ed1e979.csv",
  "kind": "trades",
  "mapping": {
   "event_time_utc": "event_time_utc",
@@ -874,9 +886,9 @@ Réponse 200 :
   "signed_pct": 98.65
  },
  "dataset": {
-  "id": "petit-jeu-a3f2ec",
+  "id": "petit-jeu-ab15f5",
   "name": "petit jeu",
-  "created": 1798073932.5994,
+  "created": 1798106182.619,
   "files": {
    "trades": [
     {
@@ -903,7 +915,7 @@ Réponse 200 :
   "signed_by_source": true,
   "sequence_contiguous": false,
   "fictive": true,
-  "provenance": "3edb5e88.csv",
+  "provenance": "0ed1e979.csv",
   "level": "B",
   "capabilities": {
    "MES": {
@@ -1038,6 +1050,7 @@ Réponse 200 :
   },
   "… 6 autres"
  ],
+ "contact": "",
  "sync": {
   "running": false,
   "report": null,
@@ -1051,9 +1064,9 @@ Réponse 200 :
  "contacted": [],
  "datasets": [
   {
-   "id": "petit-jeu-a3f2ec",
+   "id": "petit-jeu-ab15f5",
    "name": "petit jeu",
-   "created": 1798073932.5994,
+   "created": 1798106182.619,
    "files": {
     "trades": [
      {

@@ -18,7 +18,7 @@ from .errors import SourceError, QuotaExceeded, TermsChanged
 ALLOWED = {"api.bls.gov", "www.bls.gov", "www.federalreserve.gov", "home.treasury.gov"}
 # Dernière lecture des conditions par l'éditeur du logiciel. None : page officielle non relue, à vérifier par l'utilisateur.
 BLS_CHECK = dict(verified=None, check="Limites annoncées par le BLS (25 requêtes, 25 séries, 10 ans) retrouvées par recherche le 23/12/2026. Page officielle non relue directement : consultez-la avant un usage régulier.")
-BLS_FILE = dict(verified=None, check="Adresse et conditions non relues directement : à vérifier sur la page du BLS avant un usage régulier.")
+BLS_FILE = dict(verified=None, check="Essai réel du 24/12/2026 : le site du BLS a refusé la requête (HTTP 403) et rappelle que les programmes doivent respecter ses règles, dont un moyen de joindre leur propriétaire. Contact facultatif à saisir ci-dessous, ou import du fichier à la main.")
 FED_CHECK = dict(verified="2026-12-23", check="Page de la Réserve fédérale relue : contenu du domaine public, citation du Board demandée, logos et sceaux exclus.")
 UST_CHECK = dict(verified="2026-12-23", check="Documentation du flux XML du Trésor relue : adresse et paramètres conformes.")
 
@@ -67,6 +67,21 @@ class Fetcher:
         self.f = self.dir / "sources.json"
         self.state = json.loads(self.f.read_text("utf-8")) if self.f.exists() else {}
         self.contacted: set[str] = set()
+        self.contact = ""                       # facultatif, saisi par l'utilisateur, transmis au seul BLS
+
+    def agent(self, host):
+        """Nom générique du programme, sans aucune donnée personnelle tant que l'utilisateur n'a pas saisi de contact."""
+        return "macroflow-local/2.3" + (f" ({self.contact})" if self.contact and host.endswith(".bls.gov") else "")
+
+    def set_contact(self, x):
+        x = str(x or "").strip()
+        if x and not re.fullmatch(r"[A-Za-z0-9@._+:/\-]{5,120}", x):
+            raise ValueError("Contact : une adresse électronique ou une adresse web, sans espace")
+        self.contact = x
+        for sid in ("bls_rss", "bls_ics"):      # le refus précédent portait sur l'absence de contact
+            if self.st(sid)["stopped"]:
+                self.reset(sid)
+        return x
 
     def st(self, sid):
         return self.state.setdefault(sid, {"calls": [], "etag": {}, "last_ok": None, "last_try": None, "next_ok": 0, "fails": 0, "error": None, "stopped": None})
@@ -97,7 +112,7 @@ class Fetcher:
             s["next_ok"] = s["calls"][0] + per
             self._save()
             raise QuotaExceeded(f"Quota local de {n} requêtes atteint ; prochain essai le {datetime.fromtimestamp(s['next_ok'], timezone.utc):%d/%m/%Y à %H:%M} UTC")
-        h = {"User-Agent": "macroflow-local/2.3", "Accept": "*/*"}
+        h = {"User-Agent": self.agent(host), "Accept": "*/*"}
         h.update(s["etag"].get(key, {}))
         s["calls"].append(now)
         s["last_try"] = now
@@ -120,6 +135,9 @@ class Fetcher:
                 w = 3600.0
             s.update(next_ok=now + max(w, 60), error="HTTP 429 : quota de la source atteint"); self._save()
             raise QuotaExceeded(f"HTTP 429 ; prochain essai le {datetime.fromtimestamp(s['next_ok'], timezone.utc):%d/%m/%Y à %H:%M} UTC")
+        if code == 403 and host == "www.bls.gov" and not self.contact:
+            s.update(stopped="Le site du BLS refuse les programmes sans contact identifiable (HTTP 403). Ajoutez un contact facultatif dans Sources et latence, ou ouvrez le calendrier dans le navigateur puis importez le fichier ICS.", error="HTTP 403 : contact demandé"); self._save()
+            raise TermsChanged(s["stopped"])
         if code in (401, 402, 403, 451):
             s.update(stopped=f"HTTP {code} : l'accès gratuit sans clé n'est plus accordé. Source arrêtée ; utilisez l'import local.", error=f"HTTP {code}"); self._save()
             raise TermsChanged(s["stopped"])
@@ -133,7 +151,7 @@ class Fetcher:
         if head.get("last-modified"):
             c["If-Modified-Since"] = head["last-modified"]
         s["etag"][key] = c
-        s.update(last_ok=now, error=None, fails=0)
+        s.update(prev_ok=s["last_ok"], last_ok=now, error=None, fails=0)
         self._save()
         return body, True
 
@@ -165,7 +183,7 @@ class Fetcher:
         """Refus de quota signalé dans le corps de la réponse (cas du BLS)."""
         s, now = self.st(sid), self.clock()
         d = datetime.fromtimestamp(now, NY)
-        s.update(next_ok=(d.replace(hour=0, minute=5, second=0, microsecond=0) + timedelta(1)).timestamp(), error=why)
+        s.update(next_ok=(d.replace(hour=0, minute=5, second=0, microsecond=0) + timedelta(1)).timestamp(), error=why, last_ok=s.get("prev_ok"))      # aucune donnée reçue : pas une réussite
         self._save()
 
     def reset(self, sid):
@@ -197,13 +215,13 @@ def sync(fetcher: Fetcher, store, years=2, only=None) -> list[dict]:
             return
         s = fetcher.st(sid)
         if s["last_ok"] and now - s["last_ok"] < BY_ID[sid]["min_gap"]:
-            rep.append({"id": sid, "ok": True, "message": "à jour, rythme autorisé respecté"}); return
+            rep.append({"id": sid, "name": BY_ID[sid]["name"], "ok": True, "message": "à jour, rythme autorisé respecté"}); return
         try:
-            rep.append({"id": sid, "ok": True, "message": fn()})
+            rep.append({"id": sid, "name": BY_ID[sid]["name"], "ok": True, "message": fn()})
         except SourceError as e:
-            rep.append({"id": sid, "ok": False, "message": str(e)})
+            rep.append({"id": sid, "name": BY_ID[sid]["name"], "ok": False, "message": str(e)})
         except Exception as e:
-            rep.append({"id": sid, "ok": False, "message": f"réponse illisible ({type(e).__name__}) : dernières données conservées"})
+            rep.append({"id": sid, "name": BY_ID[sid]["name"], "ok": False, "message": f"réponse illisible ({type(e).__name__}) : dernières données conservées"})
 
     def bls():
         n, y = 0, datetime.now(NY).year

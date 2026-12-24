@@ -49,6 +49,7 @@
 |---|---|---|
 | « Quota quotidien du BLS atteint » | Limite gratuite de votre adresse Internet | Attendez la date de prochain essai. Les données en cache restent affichées, marquées « ancien » |
 | « Quota local de … requêtes atteint » | MACROFLOW s'arrête avant la limite de la source | Même réponse. Aucune bascule payante n'existe |
+| « Le site du BLS refuse les programmes sans contact identifiable » | Règle du BLS contre les robots anonymes | Importez le calendrier ICS à la main, ou saisissez un contact facultatif dans **Sources et latence** |
 | « l'accès gratuit sans clé n'est plus accordé. Source arrêtée » | La source a répondu 401, 402, 403 ou 451. Un proxy d'entreprise peut aussi causer un 403 | Vérifiez la page de la source, puis **Réactiver**, ou passez par un import |
 | Source « HORS LIGNE » | Réseau coupé ou site indisponible | Le reste de l'application continue. L'attente entre deux essais s'allonge |
 

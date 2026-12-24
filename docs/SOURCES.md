@@ -2,7 +2,7 @@
 
 > Page écrite par `python scripts/generer_docs.py` à partir du code. Ne la modifiez pas à la main.
 
-Aucune source ne demande de compte, de clé ou de moyen de paiement. Aucune n'est contactée sans votre action : bouton « Synchroniser les sources gratuites », « Tester la connexion » ou rafraîchissement automatique que vous activez.
+Aucune source ne demande de compte, de clé ou de moyen de paiement. Aucune n'est contactée sans votre action : bouton « Synchroniser les sources gratuites », « Tester » ou rafraîchissement automatique que vous activez.
 
 Domaines autorisés dans le code, et aucun autre : `api.bls.gov`, `home.treasury.gov`, `www.bls.gov`, `www.federalreserve.gov`.
 
@@ -25,7 +25,7 @@ Domaines autorisés dans le code, et aucun autre : `api.bls.gov`, `home.treasury
 - Limites : aucune limite chiffrée ; une requête par quart d'heure ici. Quota appliqué ici : 48 requêtes par jour, 15 minutes au moins entre deux requêtes identiques
 - Fréquence officielle : à la publication. Statut affiché : PUBLICATION OFFICIELLE
 - Droits : Domaine public américain ; citer le BLS.
-- Vérification des conditions : NON RELUE directement. Adresse et conditions non relues directement : à vérifier sur la page du BLS avant un usage régulier.
+- Vérification des conditions : NON RELUE directement. Essai réel du 24/12/2026 : le site du BLS a refusé la requête (HTTP 403) et rappelle que les programmes doivent respecter ses règles, dont un moyen de joindre leur propriétaire. Contact facultatif à saisir ci-dessous, ou import du fichier à la main.
 - Conditions : https://www.bls.gov/feed/
 
 ### BLS · calendrier des publications (ICS)
@@ -35,7 +35,7 @@ Domaines autorisés dans le code, et aucun autre : `api.bls.gov`, `home.treasury
 - Limites : une requête par 12 heures ici. Quota appliqué ici : 4 requêtes par jour, 720 minutes au moins entre deux requêtes identiques
 - Fréquence officielle : annuelle, avec révisions. Statut affiché : PUBLICATION OFFICIELLE
 - Droits : Domaine public américain ; citer le BLS.
-- Vérification des conditions : NON RELUE directement. Adresse et conditions non relues directement : à vérifier sur la page du BLS avant un usage régulier.
+- Vérification des conditions : NON RELUE directement. Essai réel du 24/12/2026 : le site du BLS a refusé la requête (HTTP 403) et rappelle que les programmes doivent respecter ses règles, dont un moyen de joindre leur propriétaire. Contact facultatif à saisir ci-dessous, ou import du fichier à la main.
 - Conditions : https://www.bls.gov/schedule/news_release/
 
 ### Réserve fédérale · politique monétaire

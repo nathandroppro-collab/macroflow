@@ -55,6 +55,10 @@ class AnalysisIn(M):
     config_id: int | None = None
 
 
+class ContactIn(M):
+    contact: str = Field("", max_length=120)
+
+
 class SandboxIn(M):
     inst: Inst
     mode: Mode = "demo"
@@ -155,6 +159,7 @@ class Hub:
         self.analysis = AnalysisService(self.rt, self.common, self.meter)
         self.jobs = Jobs(self.common)
         self.fetch = MS.Fetcher(var / "cache" / "sources")
+        self.fetch.contact = self.common.get("macro_contact", "")
         self.uploads = var / "tmp"
         self.uploads.mkdir(parents=True, exist_ok=True)
         self.sync = {"running": False, "report": None, "at": None, "auto_min": self.common.get("macro_auto", 0)}
@@ -916,6 +921,12 @@ def create_app(var: Path | None = None) -> FastAPI:
         """État de la dernière synchronisation."""
         return hub.sync
 
+    @app.post("/macro/contact")
+    def macro_contact(b: ContactIn):
+        """Contact facultatif, conservé sur ce poste et transmis au seul BLS, dont le site refuse les programmes anonymes."""
+        hub.common.set("macro_contact", hub.fetch.set_contact(b.contact))
+        return {"contact": hub.fetch.contact}
+
     @app.post("/macro/sources/{sid}/reset")
     def macro_reset(sid: str):
         """Réactive une source arrêtée après vérification de ses conditions."""
@@ -978,7 +989,7 @@ def create_app(var: Path | None = None) -> FastAPI:
                 rows.append({"mode": m, "inst": i, "contract": st.contract_id, "provider": "Générateur MACROFLOW" if rt.src.get("type") == "scenario" else "Import local" if rt.src.get("type") == "dataset" else "Fichier local en continu", "status": "DÉMO" if rt.fictive else "HISTORIQUE" if rt.src.get("type") == "dataset" else "DIFFÉRÉ" if rt.src.get("delay_s") else "NON VÉRIFIÉ",
                              "depth": "transactions signées + meilleures cotations" if st.signed else "bougies OHLCV", "feed": st.status, "last": max(x for x in (st.last_recv, st.q_recv, 0) if x is not None) or None, "now": rt.eng.now, "queue": 0 if rt.tail else None, "delay": 0 if rt.fictive else rt.src.get("delay_s"), "issues": st.issues,
                              "message": "réception confirmée" if st.last_recv else "connecté sans message vérifié", "authorization": "données fictives" if rt.fictive else "déclarée par l'utilisateur"})
-        return {"market": rows, "macro": hub.fetch.status(), "sync": hub.sync, "allowed_domains": sorted(MS.ALLOWED), "contacted": sorted(hub.fetch.contacted), "datasets": hub.data.list(),
+        return {"market": rows, "macro": hub.fetch.status(), "contact": hub.fetch.contact, "sync": hub.sync, "allowed_domains": sorted(MS.ALLOWED), "contacted": sorted(hub.fetch.contacted), "datasets": hub.data.list(),
                 "real_time": "Aucune source gratuite, officielle et autorisée de transactions CME ou COMEX en temps réel n'a été identifiée. Aucune n'est donc activée."}
 
     @app.get("/latency")

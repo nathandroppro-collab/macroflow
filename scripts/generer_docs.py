@@ -43,7 +43,7 @@ def parametres():
 def sources():
     from macroflow.macro_releases.sources import REGISTRY, UNAVAILABLE, LINKS, ALLOWED
     from macroflow.economic_series.series import SERIES, TREASURY
-    L = ["# Inventaire des sources gratuites", "", HEAD, "Aucune source ne demande de compte, de clé ou de moyen de paiement. Aucune n'est contactée sans votre action : bouton « Synchroniser les sources gratuites », « Tester la connexion » ou rafraîchissement automatique que vous activez.", "",
+    L = ["# Inventaire des sources gratuites", "", HEAD, "Aucune source ne demande de compte, de clé ou de moyen de paiement. Aucune n'est contactée sans votre action : bouton « Synchroniser les sources gratuites », « Tester » ou rafraîchissement automatique que vous activez.", "",
          f"Domaines autorisés dans le code, et aucun autre : {', '.join(f'`{d}`' for d in sorted(ALLOWED))}.", "", "## Sources interrogeables", ""]
     for r in REGISTRY:
         L += [f"### {r['name']}", "", f"- Adresse : `{r['url']}`", f"- Accès : {r['mode']}. Coût : {r['cost']} €", f"- Limites : {r['limit']}. Quota appliqué ici : {r['quota'][0]} requêtes par jour, {r['min_gap'] // 60} minutes au moins entre deux requêtes identiques", f"- Fréquence officielle : {r['frequency']}. Statut affiché : {r['kind']}",

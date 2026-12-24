@@ -12,15 +12,15 @@ Dernière mise à jour : 24 décembre 2026. Pour reprendre, dites « Continue MA
 | 02 | Démo, replay, backtest, simulation continue, isolés | ✅ | tests 14, 15, 19 ; `test_fichier_continu_et_reprise` |
 | 02 | Politiques observation, assisté, automatique | ✅ | `test_mode_assiste_et_observation` |
 | 03 | Contrats, profils par actif, échéances, calendriers New York et Chicago | ✅ | tests 7, 11 ; `test_calendrier_fournisseur_a_chicago` |
-| 03 | Relecture de la fiche MGC sur le site du CME | 🔶 | site inaccessible depuis l'environnement |
+| 03 | Relecture directe des fiches sur le site du CME | 🔶 | le CME interdit la lecture automatique ; valeurs retrouvées par recherche, conformes |
 | 04 | Import CSV et Parquet, niveaux A, B, C, erreurs par ligne, corrections versionnées | ✅ | tests 14, 31 ; `test_70`, `test_versions_observee_et_corrigee`, `test_messages_d_import_en_francais` |
 | 04 A | Chemins séparés, latence, charge à 1×, 5× et 10×, mode fluide et économe | ✅ | tests 17, 24 ; [RAPPORT_CHARGE.md](docs/RAPPORT_CHARGE.md) |
 | 04 A | Fichier lu en continu, reprise, saut d'horloge, flux différé | ✅ | test 18 ; `test_80` |
 | 04 A | Flux de marché réel gratuit | 🔶 | aucune source autorisée identifiée, aucune activée |
 | 04 B | Calendrier versionné, consensus figé, surprise, révision, réaction | ✅ | tests 20 à 23 |
-| 04 B | Réserve fédérale (RSS) et Trésor (XML), sources réelles | ✅ | réception réelle le 23/12/2026 |
-| 04 B | BLS, API réelle | 🔶 | 1 série sur 9 reçue, puis quota de l'adresse partagée atteint |
-| 04 B | BLS, RSS et calendrier ICS réels | 🔶 | site inaccessible depuis l'environnement ; décodeurs testés sur exemples |
+| 04 B | Réserve fédérale (RSS) et Trésor (XML), sources réelles | ✅ | réception réelle les 23 et 24/12/2026 |
+| 04 B | BLS, API réelle | 🔶 | 1 série sur 9 reçue le 23/12, puis quota de l'adresse partagée atteint |
+| 04 B | BLS, RSS et calendrier ICS réels | 🔶 | refusés par le BLS sans contact (HTTP 403) ; contact facultatif prévu, import manuel disponible |
 | 04 B | BEA, vrai fichier téléchargé | 🟦 | import testé sur un tableau construit au même format |
 | 05 | Six indicateurs, ancrages, composite, HVN et LVN, divergences | ✅ | tests 1 à 6 ; `test_ancrages_evenement_et_pivot` |
 | 05 | Épuisement du Footprint, facultatif | ⬜ | non demandé comme obligatoire, signalé comme absent |

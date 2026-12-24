@@ -33,11 +33,11 @@ Stratégie A, réglages initiaux, 45 séances fictives à graine fixe, quatre co
 |---|---|
 | Trésor US, courbes nominale et réelle | reçues et décodées |
 | Réserve fédérale, politique monétaire et discours | reçus et décodés |
-| BLS, API v1 | une série reçue sur neuf, puis **refus pour quota** : l'adresse Internet partagée de l'environnement avait déjà consommé la limite |
-| BLS, flux RSS et calendrier ICS | **non vérifiés** : site inaccessible depuis l'environnement. Décodeurs testés sur des exemples locaux |
+| BLS, API v1 | le 23/12, une série reçue et décodée sur neuf, puis **refus pour quota** ; nouveau refus le 24/12. L'adresse Internet de l'environnement est partagée et sa limite quotidienne déjà consommée |
+| BLS, flux RSS et calendrier ICS | **refusés** le 24/12/2026 (HTTP 403) : le site du BLS bloque les programmes qui n'indiquent aucun contact. MACROFLOW n'en transmet aucun par défaut et n'essaie pas de contourner ce refus. Décodeurs testés sur des exemples locaux |
 | BEA | import testé sur un tableau construit au même format, **pas sur un vrai fichier téléchargé** |
 
-Caractéristiques des contrats : MES et MNQ retrouvées par recherche sur le site du CME ; **page du MGC non relue directement**. Les valeurs utilisées sont celles de votre cahier des charges.
+Caractéristiques des contrats : MES, MNQ et MGC (10 onces, 0,10 = 1 USD) retrouvées par recherche dans les pages officielles du CME, conformes au cahier des charges. Le site du CME refuse toute lecture automatique et l'interdit dans ses conditions : MACROFLOW n'en extrait donc rien, et les pages n'ont pas été relues directement.
 
 ## Non essayé
 
