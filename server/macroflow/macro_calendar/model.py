@@ -1,6 +1,7 @@
 """Événements macro versionnés, surprises et fenêtres de suspension. Aucune règle « chiffre => sens de marché »."""
 from __future__ import annotations
 from dataclasses import dataclass, field, asdict
+from ..config import words
 from ..timeutil import MIN, ny_date
 
 INF = 1 << 62
@@ -90,16 +91,24 @@ class MacroEvent:
         elif kind == "manual_clear":
             self.manual_clear, self.manual_note = t, d.get("note", "")
 
+    def level(self, cfg) -> str:
+        """Importance pour cet actif : la liste personnalisée de l'atelier prime sur celle du calendrier."""
+        cited = lambda v: any(x == self.family.upper() or x in self.title.upper() for x in words(v))
+        if cfg.macro_skip and cited(cfg.macro_skip):
+            return "low"
+        return "high" if self.kind == "low" and cfg.macro_add and cited(cfg.macro_add) else self.kind
+
     def window(self, cfg, mode: str | None = None):
         """(début, fin | None si ouverte, motif) selon ce qui est connu ; None si l'événement ne bloque pas."""
         mode = mode or cfg.macro_filter
-        if mode == "off" or self.kind == "low" or self.status == "annulé" or self.scheduled is None:
+        kind = self.level(cfg)
+        if mode == "off" or kind == "low" or self.status == "annulé" or self.scheduled is None:
             return None
         b, a = {"major": (cfg.macro_major_before, cfg.macro_major_after), "fomc": (cfg.macro_fomc_before, cfg.macro_fomc_after),
-                "high": (cfg.macro_high_before, cfg.macro_high_after)}[self.kind]
+                "high": (cfg.macro_high_before, cfg.macro_high_after)}[kind]
         start = max(self.scheduled - b * MIN, self.known_at)
         why = ""
-        if self.kind == "fomc" and self.conference:
+        if kind == "fomc" and self.conference:
             fin = self.conf_end if mode == "strict" else self.conf_end_sched
             end = fin + cfg.macro_fomc_conf_after * MIN if fin else None
             why = "" if fin else "fin de la conférence non confirmée"

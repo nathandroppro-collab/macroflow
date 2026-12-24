@@ -31,11 +31,16 @@ Stratégie A, réglages initiaux, 45 séances fictives à graine fixe, quatre co
 
 | Source | Résultat |
 |---|---|
-| Trésor US, courbes nominale et réelle | reçues et décodées |
+| Trésor US, courbes nominale et réelle | reçues et décodées, six années (5 976 valeurs, jusqu'au 23/12/2026) |
 | Réserve fédérale, politique monétaire et discours | reçus et décodés |
-| BLS, API v1 | le 23/12, une série reçue et décodée sur neuf, puis **refus pour quota** ; nouveau refus le 24/12. L'adresse Internet de l'environnement est partagée et sa limite quotidienne déjà consommée |
+| BLS, API v1 | **reçue le 24/12/2026** : neuf séries, 633 valeurs, en une seule requête. Auparavant, un appel par série épuisait le quota de l'adresse partagée (une série sur neuf reçue le 23/12) |
+| Réserve fédérale, fichiers XML H.15, G.17 et H.10 | téléchargés à la main et importés le 24/12/2026 : sept séries, valeurs jusqu'au 22/12/2026. Le site annonce ce téléchargement comme manuel, donc MACROFLOW ne l'automatise pas |
 | BLS, flux RSS et calendrier ICS | **refusés** le 24/12/2026 (HTTP 403) : le site du BLS bloque les programmes qui n'indiquent aucun contact. MACROFLOW n'en transmet aucun par défaut et n'essaie pas de contourner ce refus. Décodeurs testés sur des exemples locaux |
 | BEA | import testé sur un tableau construit au même format, **pas sur un vrai fichier téléchargé** |
+
+Contrôle croisé du 22/12/2026 : le rendement à 10 ans vaut 5,02 % dans le flux du Trésor comme dans le fichier H.15 de la Réserve fédérale.
+
+Particularité relevée : le fichier H.10 déclare l'indice dollar en base janvier 1997, alors que ses valeurs moyennes valent 100 en janvier 2006. MACROFLOW affiche la base vérifiée sur les données.
 
 Caractéristiques des contrats : MES, MNQ et MGC (10 onces, 0,10 = 1 USD) retrouvées par recherche dans les pages officielles du CME, conformes au cahier des charges. Le site du CME refuse toute lecture automatique et l'interdit dans ses conditions : MACROFLOW n'en extrait donc rien, et les pages n'ont pas été relues directement.
 
@@ -58,10 +63,16 @@ Caractéristiques des contrats : MES, MNQ et MGC (10 onces, 0,10 = 1 USD) retrou
 | Script PowerShell bloqué quand Python porte un nom simple | Corrigé après exécution réelle du script |
 | « Prochain refus » allait jusqu'à la fin de séance s'il n'y en avait plus | Retour exact à l'instant de départ, avec un message |
 | Le guide partait de l'heure de l'ancien scénario | Corrigé, chaque bouton du guide est testé dans un navigateur |
+| Neuf appels au BLS par synchronisation, quota vite atteint | Une seule requête pour toutes les séries |
+| Laboratoire sans choix des actifs, de la version ni des dates sur données fictives | Sélecteurs ajoutés, trouvés manquants à la relecture du cahier des charges |
+| Vue « 5 ans » avec deux années de taux seulement | Six années synchronisées |
+| Calendrier et positions coupés à droite en 1366 px | Colonnes regroupées, tout tient |
 | Messages d'import techniques en anglais | Messages français avec le champ, la valeur et le format attendu |
 
 ## Hypothèses à garder en tête
 
+- L'épuisement du Footprint, les horizons modifiés et la liste personnelle d'annonces sont des outils de lecture et d'étude. Leur apport n'est pas démontré.
+- En filtre strict, une annonce du calendrier public suspend les entrées du mode simulé jusqu'à la saisie du chiffre ou une levée manuelle : aucune source gratuite ne garantit une réception immédiate.
 - La file d'attente d'un ordre limité n'est pas connue sans profondeur de carnet. L'exécution passive est une estimation prudente.
 - Les jours fériés et fermetures anticipées des données importées sont calculés à partir des règles américaines habituelles. Vérifiez-les pour vos dates, ou fournissez un calendrier.
 - L'heure d'une publication reçue par flux dépend de la fréquence d'interrogation. Elle ne vaut pas l'heure exacte de diffusion.

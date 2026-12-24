@@ -8,7 +8,7 @@ from ..config import digest, MODEL_FAMILIES, effective
 from ..instruments import ROOTS, SPECS
 from ..timeutil import MIN, from_us, NY
 from ..gex import core as G
-from .scanner import analyse, horizon_note, H
+from .scanner import analyse, horizon_note, span, title
 from .model import predict, compare, realized_drift
 from .scoring import SCEN
 
@@ -133,7 +133,7 @@ class AnalysisService:
             fn(rep)
 
     def _empty(self, j, k, status, text):
-        return {"inst": k[0], "horizon": k[1], "horizon_name": H[k[1]]["name"], "status": status, "scores": None, "parts": None, "available": 0, "indicators": [], "missing": [text], "text": text, "arguments": [], "counter": None, "levels": [], "band": None, "outcome": None, "contract": None, "end_time": None, "p0_time": None, "gex": None, "probabilities": None}
+        return {"inst": k[0], "horizon": k[1], "minutes": span(effective(j["doc"], k[0]), k[1]), "horizon_name": title(effective(j["doc"], k[0]), k[1]), "status": status, "scores": None, "parts": None, "available": 0, "indicators": [], "missing": [text], "text": text, "arguments": [], "counter": None, "levels": [], "band": None, "outcome": None, "contract": None, "end_time": None, "p0_time": None, "gex": None, "probabilities": None}
 
     def _done(self, j, k, f):
         if j["status"] != "en cours" or k in j["rows"] or f.cancelled():

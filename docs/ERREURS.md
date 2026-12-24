@@ -29,6 +29,8 @@
 | « Aucune chaîne d'options pour cet actif » | GEX demandé sans données | Chargez l'exemple fictif ou importez une chaîne |
 | « Arrêt d'urgence actif » | Commande utilisée ou incohérence détectée | Ouvrez **Ordres et journal**, vérifiez les positions, puis réconciliez pour réarmer |
 | « Sortie en attente de prix fiable » | Aucune cotation fraîche | La position reste visible et protégée. La sortie part à la prochaine cotation |
+| « Coûts supposés » sur une étude | Frais et marge encore fictifs | Saisissez les vôtres dans l'atelier, famille **Exécution**, puis passez « Frais et marge vérifiés » à Oui |
+| « Aucune séance dans cette période » | Dates hors des séances disponibles | La plage disponible est affichée sous les dates |
 | « Position non soldée : test incomplet » | Le fichier s'arrête avant la sortie | Ajoutez la fin de séance au jeu |
 
 ## Imports
@@ -41,6 +43,7 @@
 | « instrument … non pris en charge » | Symbole autre que MES, MNQ ou MGC | ES, NQ, GC et XAU/USD ne sont pas acceptés comme substituts |
 | « agresseur … inconnu » | Code propre au fournisseur, par exemple A ou B | Vérifiez son sens dans la documentation du fournisseur, puis traduisez-le en BUY, SELL ou UNKNOWN |
 | « Fichier expiré » | Aperçu trop ancien | Sélectionnez de nouveau le fichier |
+| « fichier ZIP non reconnu » | Ce n'est pas un fichier XML des pages H.15, G.17 ou H.10 | Reprenez le lien « XML » de la page de la Réserve fédérale, sans décompresser le fichier |
 | « Jeu de bougies seules » | Niveau C | La stratégie stricte est désactivée. Choisissez la variante OHLCV du laboratoire |
 
 ## Sources macroéconomiques

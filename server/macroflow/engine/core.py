@@ -265,10 +265,14 @@ class Engine:
         if self.pending_doc:
             self._apply_doc()
 
+    def _minor(self, e) -> bool:
+        """Annonce secondaire pour tous les actifs, liste personnelle comprise."""
+        return all(e.level(c) == "low" for c in self.cfg.values())
+
     def _alerts(self, tm):
         """Alertes locales à T-30, T-10 et T-1 minute. Information seulement."""
         for e in self.macro.events.values():
-            if e.kind == "low" or e.scheduled is None or e.status in ("annulé", "publié", "révisé"):
+            if self._minor(e) or e.scheduled is None or e.status in ("annulé", "publié", "révisé"):
                 continue
             for m in (30, 10, 1):
                 if tm <= e.scheduled - m * MIN < tm + MIN:
@@ -302,7 +306,7 @@ class Engine:
         if self.n_events or kind not in ("schedule", "consensus"):     # le programme connu avant la séance n'encombre pas le journal
             self.log("MACRO", None, f"{e.title} : {txt}", event=e.event_id, kind=kind)
         if kind == "release":
-            if e.version_released == e.version and e.kind != "low":
+            if e.version_released == e.version and not self._minor(e):
                 c, u = e.frozen_consensus(), " %" if e.unit == "%" else ""
                 self.log("ALERTE", None, f"{e.title} : {'communiqué' if e.first_value is None else f'{e.first_value:g}{u}'} reçu, attendu {'N/D' if c is None else f'{c[1]:g}{u}'}", event=e.event_id, minutes=0)
             for i in e.instruments:
@@ -530,7 +534,7 @@ class Engine:
     def on_fill(self, o, t, px, q):
         st, c = self.states[o.inst], self.cfg[o.inst]
         self.now = max(self.now, t)
-        self.log("EXEC", o.inst, f"{'Achat' if o.side > 0 else 'Vente'} {q} à {st.spec.price(px):.2f}, ordre {ROLE[o.role]}", order=o.order_id, px=px, qty=q, role=o.role, trade=o.trade_id)
+        self.log("EXEC", o.inst, f"{'Achat' if o.side > 0 else 'Vente'} {q} à {st.spec.price(px):.2f}, ordre {ROLE[o.role]}", exec_id=f"{o.order_id}:F{len(o.fills)}", order=o.order_id, px=px, qty=q, role=o.role, side=o.side, fee=q * c.fee_side_cents, trade=o.trade_id or ("T:" + self.intents[o.intent_id]["signal"].signal_id if o.intent_id in self.intents else None))
         if o.role == "entry":
             self._entry_fill(o, st, c, t, px, q)
         else:

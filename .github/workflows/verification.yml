@@ -1,0 +1,102 @@
+# Vérifie l'archive livrée sur des machines neuves : Windows, macOS et Linux.
+#
+# Coût : 0 €. Les machines standard de GitHub sont gratuites pour un dépôt public.
+# Rien ne se lance tout seul : bouton « Run workflow » de l'onglet Actions.
+# Si le dépôt devient privé, les travaux sont ignorés, car des minutes seraient décomptées.
+name: Vérification sur machines neuves
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows, invite de commandes et PowerShell 5.1
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Archive livrée, extraite dans un dossier avec espace et accent
+        shell: pwsh
+        run: |
+          python scripts/archive.py $env:RUNNER_TEMP
+          $d = Join-Path $env:RUNNER_TEMP 'essai é'
+          Expand-Archive (Join-Path $env:RUNNER_TEMP 'macroflow-v2.3.zip') $d
+          "DOSSIER=$d\macroflow" >> $env:GITHUB_ENV
+      - name: Premier lancement par MACROFLOW.cmd, puis contrôle
+        shell: cmd
+        run: |
+          cd /d "%DOSSIER%"
+          start "macroflow" /b cmd /c "MACROFLOW.cmd --port 8231 --no-browser > serveur.log 2>&1 < nul"
+          python scripts\controle.py --port 8231 || (type serveur.log & exit /b 1)
+      - name: Arrêt, relance, réinitialisation avec Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          Set-Location $env:DOSSIER
+          Write-Host "Windows PowerShell $($PSVersionTable.PSVersion)"
+          powershell -NoProfile -File scripts\arreter.ps1
+          if ($LASTEXITCODE) { throw 'arreter.ps1' }
+          powershell -NoProfile -File scripts\installer.ps1 -Dev
+          if ($LASTEXITCODE) { throw 'installer.ps1' }
+          Start-Process powershell -ArgumentList '-NoProfile', '-File', 'scripts\demarrer.ps1', '-Port', '8232', '-SansNavigateur' -RedirectStandardOutput ps.log -RedirectStandardError ps-err.log -NoNewWindow
+          python scripts\controle.py --port 8232
+          if ($LASTEXITCODE) { Get-Content ps.log, ps-err.log; throw 'demarrer.ps1' }
+          powershell -NoProfile -File scripts\arreter.ps1
+          if ($LASTEXITCODE) { throw 'second arret' }
+          powershell -NoProfile -File scripts\reinitialiser-demo.ps1
+          if ($LASTEXITCODE) { throw 'reinitialiser-demo.ps1' }
+          Write-Host "::notice title=Scripts Windows::installer, demarrer, arreter et reinitialiser-demo executes avec Windows PowerShell $($PSVersionTable.PSVersion)"
+      - name: Navigateur de test
+        shell: cmd
+        run: |
+          cd /d "%DOSSIER%\tests\e2e"
+          call npm install --no-save --no-audit --no-fund playwright@1.63.0
+          call npx playwright install chromium
+      - name: Tous les tests, par tester.ps1
+        shell: powershell
+        env:
+          PYTEST_ADDOPTS: --junitxml=resultats.xml
+        run: |
+          Set-Location $env:DOSSIER
+          powershell -NoProfile -File scripts\tester.ps1
+          python scripts\controle.py --junit resultats.xml
+          exit $LASTEXITCODE
+
+  unix:
+    name: ${{ matrix.nom }}
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, python: "3.12", nom: "macOS, Python 3.12" }
+          - { os: ubuntu-latest, python: "3.14", nom: "Linux, Python 3.14" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Archive livrée, premier lancement et contrôle
+        run: |
+          python scripts/archive.py "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/essai é" && cd "$RUNNER_TEMP/essai é" && unzip -q ../macroflow-v2.3.zip && cd macroflow
+          echo "DOSSIER=$PWD" >> "$GITHUB_ENV"
+          PATH="$(dirname "$(python -c 'import sys; print(sys.executable)')"):$PATH"
+          nohup sh scripts/macroflow.sh --port 8231 --no-browser > serveur.log 2>&1 < /dev/null &
+          python scripts/controle.py --port 8231 || { cat serveur.log; exit 1; }
+          sh scripts/macroflow.sh --stop
+      - name: Tous les tests, navigateur compris
+        run: |
+          cd "$DOSSIER/tests/e2e" && npm install --no-save --no-audit --no-fund playwright@1.63.0
+          if [ "$RUNNER_OS" = Linux ]; then npx playwright install --with-deps chromium; else npx playwright install chromium; fi
+          cd ../.. && .venv/bin/python -m pip install --disable-pip-version-check -q -r requirements-dev.txt
+          .venv/bin/python -m pytest -n auto --junitxml=resultats.xml || true
+          python scripts/controle.py --junit resultats.xml

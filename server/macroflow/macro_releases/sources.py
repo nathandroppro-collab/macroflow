@@ -22,10 +22,13 @@ BLS_FILE = dict(verified=None, check="Essai réel du 24/12/2026 : le site du BLS
 FED_CHECK = dict(verified="2026-12-23", check="Page de la Réserve fédérale relue : contenu du domaine public, citation du Board demandée, logos et sceaux exclus.")
 UST_CHECK = dict(verified="2026-12-23", check="Documentation du flux XML du Trésor relue : adresse et paramètres conformes.")
 
-UNAVAILABLE = [("PCE et Core PCE", "inflation", "Import des tableaux gratuits du BEA", "https://www.bea.gov/data/personal-consumption-expenditures-price-index"), ("PIB réel annualisé", "activité", "Import des tableaux gratuits du BEA", "https://www.bea.gov/data/gdp/gross-domestic-product"),
-               ("Ventes au détail", "activité", "Import d'un fichier autorisé", "https://www.census.gov/retail/index.html"), ("Production industrielle", "activité", "Import d'un fichier autorisé", "https://www.federalreserve.gov/releases/g17/"),
-               ("Demandes d'allocations chômage", "emploi", "Import d'un fichier autorisé", "https://www.dol.gov/ui/data.pdf"), ("Projections et dot plot du FOMC", "activité", "Publiés en PDF et HTML : consultation par le lien", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"), ("Fourchette cible des Fed Funds", "taux nominaux", "Aucun flux chiffré sans clé retenu : consultation par le lien ou import", "https://www.federalreserve.gov/monetarypolicy/openmarket.htm"),
-               ("BCE, Banque d'Angleterre, Banque du Japon", "calendrier", "Option : import CSV ou ICS de leurs calendriers publics", ""), ("Dollar et autres séries", "dollar", "Import d'un fichier autorisé seulement", ""), ("ISM et PMI", "activité", "Données sous licence : aucun accès gratuit automatisé", ""), ("Consensus des analystes", "calendrier", "Aucune source gratuite vérifiée ; saisie « estimation personnelle » possible", "")]
+# (libellé, thème, moyen gratuit, lien, série qui la rend disponible une fois importée)
+UNAVAILABLE = [("PCE et Core PCE", "inflation", "Import des tableaux gratuits du BEA", "https://www.bea.gov/data/personal-consumption-expenditures-price-index", None), ("PIB réel annualisé", "activité", "Import des tableaux gratuits du BEA", "https://www.bea.gov/data/gdp/gross-domestic-product", None),
+               ("Production industrielle", "activité", "Téléchargez le fichier XML de la page G.17, puis importez-le ici", "https://www.federalreserve.gov/releases/g17/", "FED_IP.B50001.S"), ("Ventes au détail", "activité", "Import d'un fichier autorisé", "https://www.census.gov/retail/index.html", None),
+               ("ISM et PMI", "activité", "Données sous licence : aucun accès gratuit automatisé", "", None), ("Demandes d'allocations chômage", "emploi", "Import d'un fichier autorisé", "https://www.dol.gov/ui/data.pdf", None),
+               ("Taux effectif des Fed Funds", "Fed", "Téléchargez le fichier XML de la page H.15, puis importez-le ici", "https://www.federalreserve.gov/releases/h15/", "FED_RIFSPFF_N.B"), ("Fourchette cible des Fed Funds", "Fed", "Aucun flux chiffré sans clé retenu : consultation par le lien ou import", "https://www.federalreserve.gov/monetarypolicy/openmarket.htm", None),
+               ("Projections et dot plot du FOMC", "Fed", "Publiés en PDF et HTML : consultation par le lien", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", None), ("Dollar, indice large de la Fed", "dollar", "Téléchargez le fichier XML de la page H.10, puis importez-le ici", "https://www.federalreserve.gov/releases/h10/current/", "FED_JRXWTFB_N.B"),
+               ("BCE, Banque d'Angleterre, Banque du Japon", "calendrier", "Option : import CSV ou ICS de leurs calendriers publics", "", None), ("Consensus des analystes", "calendrier", "Aucune source gratuite vérifiée ; saisie « estimation personnelle » possible", "", None)]
 
 REGISTRY = [
     dict(id="bls_api", **BLS_CHECK, name="BLS · API publique v1", url="https://api.bls.gov/publicAPI/v1/timeseries/data/", mode="JSON sans inscription", cost=0, limit="25 requêtes par jour, 25 séries et 10 ans par requête", quota=(20, 86400), min_gap=3600, frequency="mensuelle, à la publication officielle",
@@ -93,7 +96,7 @@ class Fetcher:
         p = self.dir / f"{sid}{'-' + key if key else ''}.raw"
         return p.read_bytes() if p.exists() else None
 
-    def get(self, sid, key="", url=None, force=False) -> tuple[bytes, bool]:
+    def get(self, sid, key="", url=None, body=None) -> tuple[bytes, bool]:
         """(contenu, nouveau). Lève SourceError avec un motif lisible ; le cache daté reste disponible."""
         src, s, now = BY_ID[sid], self.st(sid), self.clock()
         url = url or src["url"].format(year=key)
@@ -119,7 +122,7 @@ class Fetcher:
         self.contacted.add(host)
         a = time.perf_counter()
         try:
-            code, head, body = self._http(url, h)
+            code, head, data = self._http(url, h) if body is None else self._http(url, {**h, "Content-Type": "application/json"}, body)
             s["http_ms"] = round((time.perf_counter() - a) * 1000)
         except SourceError:
             raise
@@ -143,8 +146,8 @@ class Fetcher:
             raise TermsChanged(s["stopped"])
         if code != 200:
             return self._fail(sid, f"HTTP {code}", now)
-        (self.dir / f"{sid}{'-' + key if key else ''}.raw").write_bytes(body)
-        self._archive(sid, key, body, now)
+        (self.dir / f"{sid}{'-' + key if key else ''}.raw").write_bytes(data)
+        self._archive(sid, key, data, now)
         c = {}
         if head.get("etag"):
             c["If-None-Match"] = head["etag"]
@@ -153,7 +156,7 @@ class Fetcher:
         s["etag"][key] = c
         s.update(prev_ok=s["last_ok"], last_ok=now, error=None, fails=0)
         self._save()
-        return body, True
+        return data, True
 
     def _archive(self, sid, key, body, now, keep=20):
         """Message d'origine conservé, horodaté : toutes ces sources publiques l'autorisent."""
@@ -171,12 +174,12 @@ class Fetcher:
         self._save()
         raise SourceError(f"{BY_ID[sid]['name']} : {why}")
 
-    def _http(self, url, headers):
+    def _http(self, url, headers, body=None):
         if self.transport:
-            return self.transport(url, headers)
+            return self.transport(url, headers) if body is None else self.transport(url, headers, body)
         import httpx
         with httpx.Client(timeout=20, follow_redirects=False) as c:
-            r = c.get(url, headers=headers)
+            r = c.get(url, headers=headers) if body is None else c.post(url, headers=headers, content=json.dumps(body))
             return r.status_code, {k.lower(): v for k, v in r.headers.items()}, r.content
 
     def quota_hit(self, sid, why):
@@ -205,7 +208,7 @@ class Fetcher:
         return out
 
 
-def sync(fetcher: Fetcher, store, years=2, only=None) -> list[dict]:
+def sync(fetcher: Fetcher, store, years=6, only=None) -> list[dict]:
     """Synchronise les sources gratuites une à une ; l'échec de l'une n'arrête pas les autres."""
     rep = []
     now = time.time()
@@ -224,23 +227,19 @@ def sync(fetcher: Fetcher, store, years=2, only=None) -> list[dict]:
             rep.append({"id": sid, "name": BY_ID[sid]["name"], "ok": False, "message": f"réponse illisible ({type(e).__name__}) : dernières données conservées"})
 
     def bls():
-        n, y = 0, datetime.now(NY).year
-        done = fetcher.st("bls_api").setdefault("series_ok", {})
-        for k in SERIES:
-            if now - done.get(k, 0) < 20 * 3600:          # une synchronisation interrompue reprend où elle s'est arrêtée
-                continue
-            raw, _ = fetcher.get("bls_api", k, url=BY_ID["bls_api"]["url"] + k)
-            try:
-                d = decode_bls(raw)
-            except QuotaExceeded as e:
-                fetcher.quota_hit("bls_api", str(e)); raise
-            for sid, rows in d.items():
-                if sid != k:
-                    raise SourceError(f"série inattendue {sid}")
-                n += store.series_put(sid, rows, SERIES[sid][0], "BLS")
-            done[k] = now
-            fetcher._save()
-        return f"{n} valeurs nouvelles ou révisées"
+        """Une seule requête pour toutes les séries (25 séries et 10 ans admis par requête) : le quota quotidien est épargné."""
+        y = datetime.now(NY).year
+        raw, _ = fetcher.get("bls_api", "series", body={"seriesid": list(SERIES), "startyear": str(y - years + 1), "endyear": str(y)})
+        try:
+            d = decode_bls(raw)
+        except QuotaExceeded as e:
+            fetcher.quota_hit("bls_api", str(e)); raise
+        odd = set(d) - set(SERIES)
+        if odd:
+            raise SourceError(f"série inattendue {sorted(odd)[0]}")
+        n = sum(store.series_put(k, rows, SERIES[k][0], "BLS") for k, rows in d.items() if rows)
+        void = [SERIES[k][0] for k in SERIES if not d.get(k)]
+        return f"{n} valeurs nouvelles ou révisées" + (f". Sans donnée : {', '.join(void)}" if void else "")
 
     def ust(kind, sid):
         def go():

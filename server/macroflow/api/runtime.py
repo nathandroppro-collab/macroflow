@@ -8,7 +8,7 @@ from bisect import bisect_left, bisect_right
 from dataclasses import replace
 from datetime import date
 from ..config import effective, digest, BY_KEY
-from ..instruments import ROOTS, SPECS
+from ..instruments import ROOTS, SPECS, demo_contract
 from ..timeutil import MIN, SEC, at, hm, ny_date
 from ..engine.core import Engine, GRACE
 from ..engine import factory as F
@@ -16,6 +16,7 @@ from ..macro_calendar.model import MacroBook
 from ..adapters.scenarios import SCENARIOS, INCIDENTS, macro_demo, inject
 from ..adapters.synthetic import DEMO_DAY
 from ..analysis.scoring import outcome
+from ..analysis.scanner import span
 from ..indicators import core as I
 from ..portfolio.trade import split_lots
 from ..config import Eff
@@ -394,7 +395,7 @@ class Runtime:
                     st = eng.states[r["inst"]]
                     ms = (st.cur or (st.sessions[-1] if st.sessions else None))
                     seg = [m for m in ms.minutes if r["p0_time"] <= m.start < r["end_time"]] if ms else []
-                    if st.contract_id != r["contract"] or len(seg) != r["horizon"] or any(m.empty or not m.tradable for m in seg):
+                    if st.contract_id != r["contract"] or len(seg) != r.get("minutes", r["horizon"]) or any(m.empty or not m.tradable for m in seg):
                         r["outcome"] = {"class": None, "reason": "fenêtre incomplète ou interrompue"}
                     else:
                         t = st.spec.tick
@@ -491,7 +492,7 @@ class Runtime:
                     continue
                 k = e._children(t)
                 pos.append({"trade_id": t.trade_id, "inst": t.inst, "side": t.side, "qty": t.open_qty, "initial_qty": t.entry_qty, "avg": P(t.inst, t.avg), "stop": P(t.inst, t.stop), "stop0": P(t.inst, t.stop0), "protected": sum(o.rem for o in k if o.role == "stop"), "mode": t.mode, "label": t.label,
-                            "tps": [{"role": o.role, "price": P(t.inst, o.px), "qty": o.rem} for o in k if o.typ == "limit"], "opened": t.t_open, "unrealized": t.net_cents(e.liq(t), e.cfg[t.inst].fee_side_cents) - t.net_cents(), "realized": t.gross_cents() - t.fees, "fees": t.fees, "risk": t.risk_cents,
+                            "tps": [{"role": o.role, "price": P(t.inst, o.px), "qty": o.rem} for o in k if o.typ == "limit"], "opened": t.t_open, "unrealized": t.net_cents(e.liq(t), e.cfg[t.inst].fee_side_cents) - t.net_cents(), "fees": t.fees, "risk_open": round(t.open_qty * max(0, t.side * (t.avg - t.stop) * t.tick_cents + e.cfg[t.inst].slippage * t.tick_cents + 2 * e.cfg[t.inst].fee_side_cents)), "notional": round(t.open_qty * (e.liq(t) or 0) * t.tick_cents), "realized": t.gross_cents() - t.fees, "fees": t.fees, "risk": t.risk_cents,
                             "r": round(t.side * (e.liq(t) - t.avg) / t.r_ticks, 2) if t.r_ticks > 0 else None, "exiting": any(o.role == "exit" for o in k), "waiting": any(o.waiting for o in k), "trail": t.trail_on, "exits": len(t.exits), "strategy": t.strategy})
             S = e.risk.s
             return {"mode": self.mode, "mode_label": MODES[self.mode], "run": self.run, "source": self.src, "badge": self.badge(), "fictive": self.fictive, "title": SCENARIOS[self.src["key"]].title if self.src.get("type") == "scenario" else self.src.get("key"),
@@ -500,7 +501,7 @@ class Runtime:
                     "entries": S.entries, "max_entries": e.risk.g.max_entries_day, "losses": S.consec_losses, "budget": round(max(0, e.risk.budget(eq, e.open_risk())["budget"]))}, "insts": {r: self.inst_state(r) for r in e.states}, "positions": pos, "macro_known": e.macro_known,
                     "orders": [{"order_id": o.order_id, "inst": o.inst, "role": o.role, "type": o.typ, "side": o.side, "qty": o.qty, "rem": o.rem, "price": P(o.inst, o.px), "status": o.status, "expires": o.t_expire, "trade_id": o.trade_id} for w in e.broker.work.values() for o in w],
                     "proposals": [{"signal_id": k, "inst": p["inst"], "side": p["signal"].side, "qty": p["signal"].qty, "trigger": P(p["inst"], p["signal"].trigger), "stop": P(p["inst"], p["signal"].stop), "expires": p["expires"]} for k, p in e.proposals.items()],
-                    "journal_n": len(e.journal), "closed_n": len(e.closed), "config": e.version, "prep": self.prep, "error": self.error, "incomplete": e.incomplete, "advice": self._advice()}
+                    "journal_n": len(e.journal), "closed_n": len(e.closed), "config": e.version, "prep": self.prep, "error": self.error, "incomplete": e.incomplete, "advice": self._advice(), "horizons": {h: span(next(iter(e.cfg.values())), h) for h in (5, 30)}}
 
     def _plan(self, r):
         """Ordre ou position en cours : risque, contrats, distance au stop et plan de sortie."""
@@ -564,7 +565,7 @@ class Runtime:
                 allm = [m for s in ses for m in s.minutes][-n:]
                 off = len(atr) - len(allm)
                 for i, m in enumerate(allm):
-                    rows.append([m.start, P(m.o), P(m.h), P(m.l), P(m.c), m.v, P(m.vwap), P(m.sigma), m.cvd, m.delta, R(m.rvol), R(m.rvol_cum), P(atr[off + i]) if off + i >= 0 else None, R(m.d3), 1 if m.stk_b else -1 if m.stk_s else 0, m.ab_cand, m.ab_conf, int(m.empty), None if m.cvd is None else m.cvd - m.delta + m.dh, None if m.cvd is None else m.cvd - m.delta + m.dl])
+                    rows.append([m.start, P(m.o), P(m.h), P(m.l), P(m.c), m.v, P(m.vwap), P(m.sigma), m.cvd, m.delta, R(m.rvol), R(m.rvol_cum), P(atr[off + i]) if off + i >= 0 else None, R(m.d3), 1 if m.stk_b else -1 if m.stk_s else 0, m.ab_cand, m.ab_conf, int(m.empty), None if m.cvd is None else m.cvd - m.delta + m.dh, None if m.cvd is None else m.cvd - m.delta + m.dl, None if m.buy is None or not m.v else round(100 * (m.buy + m.sell) / m.v, 1)])
             else:
                 mm = {m.end: m for s in ses for m in s.minutes}
                 days = {s.day for s in ses}
@@ -572,7 +573,7 @@ class Runtime:
                     m = mm.get(b.end)
                     inner = [mm[k] for k in range(b.start + MIN, b.end + 1, MIN) if k in mm]
                     cv = [(x.cvd - x.delta + x.dh, x.cvd - x.delta + x.dl) for x in inner if x.cvd is not None]
-                    rows.append([b.start, P(b.o), P(b.h), P(b.l), P(b.c), b.v, P(b.vwap), P(m.sigma) if m else None, m.cvd if m else None, b.delta, R(b.rvol), R(m.rvol_cum) if m else None, P(b.atr), R(m.d3) if m else None, 0, 0, 0, 0, max((x[0] for x in cv), default=None), min((x[1] for x in cv), default=None)])
+                    rows.append([b.start, P(b.o), P(b.h), P(b.l), P(b.c), b.v, P(b.vwap), P(m.sigma) if m else None, m.cvd if m else None, b.delta, R(b.rvol), R(m.rvol_cum) if m else None, P(b.atr), R(m.d3) if m else None, 0, 0, 0, 0, max((x[0] for x in cv), default=None), min((x[1] for x in cv), default=None), round(100 * sum(x.buy + x.sell for x in inner) / b.v, 1) if b.v and inner and all(x.buy is not None for x in inner) else None])
             k = c.profile_row_ticks
             prof = lambda px: [[P(p), v] for p, v in sorted(I.rows_of(px, k).items())] if px else []
             lv = lambda L: None if not L else {"poc": P(L["poc_mid"]), "poc_lo": P(L["poc"]), "poc_hi": P(L["poc_hi"]), "vah": P(L["vah"]), "val": P(L["val"])}
@@ -589,7 +590,41 @@ class Runtime:
             hv, lvn = I.nodes(dpx, k) if c.nodes_enabled else ([], [])
             return {"inst": r, "tf": tf, "rows": rows, "profile": prof(dpx), "profile_prev": prof(st.sessions[-1].px if st.sessions and st.cur else {}), "row": k * sp.tick, "levels": {"prev": lv(st.prev_levels), "dev": lv(st._levels(dpx)) if dpx else None, "comp": lv(st.comp_levels)}, "nodes": {"hvn": [P(x) for x in hv], "lvn": [P(x) for x in lvn]},
                     "bands": [c.band_1, c.band_2, c.band_3], "fills": fl, "anchors": anc, "divergences": [{**d, "p1": P(d["p1"]), "p2": P(d["p2"])} for d in (st.divergences() if st.cur else [])], "tick": sp.tick, "decimals": sp.decimals, "approx": bool(cur and cur.approx), "session_start": cur.w.start if cur else None,
-                    "week_vwap": P(st.week_vwap()[0]) if st.cur else None, "ext": [[x[0], *map(P, x[1:5]), x[5]] for x in st.ext if cur and x[0] < cur.w.start], "macro": [{"t": x.scheduled, "recv": x.received_at, "title": x.title, "kind": x.kind} for x in e.macro.events.values() if x.scheduled and x.kind != "low" and r in x.instruments]}
+                    "week_vwap": P(st.week_vwap()[0]) if st.cur else None, "ext": [[x[0], *map(P, x[1:5]), x[5]] for x in st.ext if cur and x[0] < cur.w.start], "macro": [{"t": x.scheduled, "recv": x.received_at, "title": x.title, "kind": x.kind} for x in e.macro.events.values() if x.scheduled and x.level(c) != "low" and r in x.instruments]}
+
+    def tape(self, r, n=120, least=1):
+        """Transactions de marché reçues, les plus récentes d'abord. À ne pas confondre avec les exécutions du bot."""
+        with self.lock:
+            st, sp = self.eng.states[r], SPECS[r]
+            out = []
+            for t, p, q, s in reversed(st.tlog):
+                if q >= least:
+                    out.append([t, round(p * sp.tick, 4), q, s])
+                    if len(out) >= n:
+                        break
+            return {"inst": r, "contract": st.contract_id, "decimals": sp.decimals, "signed": st.signed, "rows": out}
+
+    def executions(self):
+        """Exécutions simulées, chacune avec son identifiant unique, du journal du moteur."""
+        with self.lock:
+            return [{"exec_id": j["data"].get("exec_id"), "order_id": j["data"].get("order"), "trade_id": j["data"].get("trade"), "t": j["t"], "inst": j["inst"], "role": j["data"]["role"], "side": j["data"].get("side"), "price": round(j["data"]["px"] * SPECS[j["inst"]].tick, 4),
+                     "qty": j["data"]["qty"], "fee": j["data"].get("fee"), "fictive": self.fictive} for j in self.eng.journal if j["type"] == "EXEC"]
+
+    def reference(self, rights="", source=""):
+        """Fiche de chaque contrat suivi : caractéristiques, séance d'étude, hypothèses de simulation, provenance."""
+        with self.lock:
+            e, out = self.eng, []
+            known = self.datasets.contracts(self.src["key"]) if self.src.get("type") == "dataset" else {}
+            for r, sp in SPECS.items():
+                st = e.states.get(r)
+                c = e.cfg.get(r) or effective(self.doc, r)
+                con = demo_contract(r) if self.src.get("type") == "scenario" else known.get(st.contract_id) if st else None
+                w = st.cur.w if st and st.cur else None
+                out.append({"root": r, "contract": st.contract_id if st else None, "provider_id": con.provider_id if con else None, "month": con.month if con else None, "last_trade": str(con.last_trade) if con and con.last_trade else None,
+                            "first_notice": str(con.first_notice) if con and con.first_notice else None, "missing": con.missing() if con else ["contrat absent de ce jeu"], "name": sp.name, "venue": sp.venue, "currency": sp.currency, "unit": sp.unit, "qty_unit": "contrat", "qty_step": sp.qty_step,
+                            "tick": sp.tick, "decimals": sp.decimals, "tick_usd": sp.tick_cents / 100, "point_usd": sp.point_cents / 100, "group": sp.group, "timezone": "America/New_York", "calendar": e.calendar.name, "session": [c.session_start, c.session_end], "entries": [c.first_entry, c.last_entry], "flat": c.force_flat,
+                            "early": bool(w and w.early), "fee_side_usd": c.fee_side_cents / 100, "slippage": c.slippage, "latency_ms": c.latency_ms, "margin_usd": c.margin_cents / 100, "costs_confirmed": c.costs_confirmed, "auto_blocked": e.block_auto.get(r), "source": source, "delay_s": self.src.get("delay_s") or 0, "rights": rights, "fictive": self.fictive})
+            return out
 
     def footprint(self, r, n=14):
         with self.lock:
@@ -608,6 +643,6 @@ class Runtime:
                 sb = {x for a, b, _ in (m.stk_b if m is not live else []) for x in range(a, b + 1, k)}
                 ss = {x for a, b, _ in (m.stk_s if m is not live else []) for x in range(a, b + 1, k)}
                 poc = max(rows, key=lambda q: (sum(rows[q]), -q))
-                out.append({"t": m.start, "o": P(m.o), "h": P(m.h), "l": P(m.l), "c": P(m.c), "live": m is live, "v": m.v, "delta": m.buy - m.sell, "unk": m.unk, "poc": P(poc), "ab": 0 if m is live else m.ab_cand, "abc": 0 if m is live else m.ab_conf,
+                out.append({"t": m.start, "o": P(m.o), "h": P(m.h), "l": P(m.l), "c": P(m.c), "live": m is live, "v": m.v, "delta": m.buy - m.sell, "unk": m.unk, "poc": P(poc), "ab": 0 if m is live else m.ab_cand, "abc": 0 if m is live else m.ab_conf, "ex": [0, 0] if m is live else [int(m.ex_hi), int(m.ex_lo)],
                             "rows": [[P(q), v[1], v[0], v[2], (2 if q in sb else 1 if q in B else 0), (2 if q in ss else 1 if q in S else 0)] for q, v in sorted(rows.items(), reverse=True)]})
             return {"inst": r, "row": k * sp.tick, "ratio": st.cfg.fp_ratio, "min_dom": st.cfg.fp_min_dominant, "stack": st.cfg.fp_stack, "decimals": sp.decimals, "bars": out}

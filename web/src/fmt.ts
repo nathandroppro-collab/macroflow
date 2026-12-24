@@ -8,10 +8,10 @@ const nf = (d: number, sign = false) => {
   return f;
 };
 export const ND = "N/D";
-export const num = (x: Num, d = 2) => (x == null || !isFinite(x) ? ND : nf(d).format(x));
+export const num = (x: Num, d = 2) => (x == null || !isFinite(x) ? ND : nf(d).format(Math.abs(x) < 0.5 * 10 ** -d ? 0 : x));          // jamais « -0,00 »
 export const sgn = (x: Num, d = 2) => (x == null || !isFinite(x) ? ND : nf(d, true).format(x));
-export const usd = (cents: Num, sign = false, d = 2) => (cents == null ? ND : `${sign ? sgn(cents / 100, d) : num(cents / 100, d)} $`);
-export const pct = (x: Num, d = 1) => (x == null ? ND : `${num(x, d)} %`);
+export const usd = (cents: Num, sign = false, d = 2) => (cents == null ? ND : `${sign ? sgn(cents / 100, d) : num(cents / 100, d)} $`);
+export const pct = (x: Num, d = 1) => (x == null ? ND : `${num(x, d)} %`);
 const tf = (tz: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("fr-FR", { timeZone: tz, hour12: false, ...o });
 const NYs = tf("America/New_York", { hour: "2-digit", minute: "2-digit", second: "2-digit" }), NYm = tf("America/New_York", { hour: "2-digit", minute: "2-digit" });
 const PAs = tf("Europe/Paris", { hour: "2-digit", minute: "2-digit", second: "2-digit" }), PAm = tf("Europe/Paris", { hour: "2-digit", minute: "2-digit" });
@@ -29,4 +29,6 @@ export const frs = (x: unknown) => String(x).replace(/(\d)\.(\d)/g, "$1,$2").rep
 export const cls = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(" ");
 export const SCN = { hausse: "Hausse", baisse: "Baisse", range: "Range" } as const;
 export type Scn = keyof typeof SCN;
+/** Durée projetée d'une ligne d'analyse : réglable, donc distincte du profil 5 ou 30. */
+export const mins = (r: { minutes?: number; horizon: number }) => r.minutes ?? r.horizon;
 export const EXIT: Record<string, string> = { scalping: "Scalping", day: "Day trading", hybrid: "Hybride" };

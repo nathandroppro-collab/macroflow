@@ -60,7 +60,13 @@ Pour les fois suivantes, seules les deux dernières lignes sont nécessaires.
 .\.venv\Scripts\python.exe -m pytest -n auto
 ```
 
-Les trois tests dans un navigateur demandent en plus Node.js et Playwright, gratuits eux aussi. Sans eux, ils sont marqués « non exécutés » et les autres tournent normalement :
+**Contrôle rapide**, MACROFLOW étant lancé : analyse des trois actifs, bot simulé, export, aucune adresse externe contactée.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\controle.py
+```
+
+Les quatre tests dans un navigateur demandent en plus Node.js et Playwright, gratuits eux aussi. Sans eux, ils sont marqués « non exécutés » et les autres tournent normalement :
 
 ```powershell
 cd tests\e2e

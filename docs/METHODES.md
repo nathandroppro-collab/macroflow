@@ -30,6 +30,7 @@ Le volume inconnu entre dans le volume total et le VWAP, jamais dans le delta. D
 **CVD.** Delta = achats agressifs − ventes agressives. `D = delta / volume classé`. D3 agrège les trois dernières minutes closes et exige 90 % de couverture sur chacune. Divergences : pivots confirmés par deux barres de chaque côté, 30 barres au plus d'écart, datées de la confirmation du second. Elles restent une annotation.
 
 **Footprint.** Ventes au bid à gauche, achats à l'ask à droite. Déséquilibre acheteur : achats au prix p divisés par ventes à la rangée juste en dessous ≥ 3. Vendeur : l'inverse avec la rangée au-dessus. Dénominateurs nuls et bords de grille ignorés. Empilement : trois rangées de suite. Absorption possible : delta relatif opposé d'au moins 0,25, volume classé au-dessus du 80e percentile des 30 barres précédentes, clôture dans le tiers opposé, près d'un niveau connu. Confirmée seulement par la clôture suivante.
+*Épuisement possible :* à la rangée la plus haute d'une barre close, achats agressifs inférieurs ou égaux à 25 % (`exhaust_pct`) de la moyenne des trois rangées juste en dessous, et clôture sous cette rangée. Symétrique au creux avec les ventes. Cette lecture est une information : elle n'entre ni dans le score, ni dans les règles d'entrée.
 
 **RVOL.** Volume du créneau divisé par la moyenne du même créneau sur 20 séances antérieures du même contrat, 10 au minimum. Séances écourtées exclues. La version cumulée compare les cumuls au même instant.
 
@@ -45,6 +46,8 @@ Le volume inconnu entre dans le volume total et le VWAP, jamais dans le delta. D
 - `R` : moyenne de quatre critères de range (pente plate, prix dans la zone, flux faible, activité et volatilité ordinaires).
 - `B = (2·I, −2·I, 3·(R − 0,5) − |I|)`, puis exponentielle normalisée. Un point est réservé à chaque scénario, les 97 autres sont répartis au plus fort reste.
 
+**Durée projetée.** Les profils de lecture restent court (ATR 5 min, Footprint sur 3 minutes) et long (ATR 15 min, Footprint sur 15 minutes). La période à prévoir se règle à part : 5 et 30 minutes au départ (`horizon_scalp`, `horizon_day`). Elle fixe l'heure de fin, le résultat observé et la cadence des exemples statistiques. Les scores au clic n'en dépendent pas.
+
 « Indécis » : moins de 0,10 d'écart entre les deux premières parts. « Contradictoire » : V et Flux opposés, 0,50 chacun au moins. **Ces points sont des appuis relatifs, pas des chances.**
 
 ## Probabilités estimées
@@ -56,6 +59,8 @@ Régression logistique multinomiale à trois classes (hausse, baisse, range), é
 3. Standardisation et régularisation (0,1, 1, 10 ou 100) apprises sur le développement seul, température ajustée sur la validation.
 4. Publication seulement si le test final compte 60 séances, 300 observations, 30 cas par classe, un Brier et une perte logarithmique meilleurs que la fréquence de base, et une erreur de calibration de 0,08 au plus par classe.
 5. **Critère ajouté pendant le développement** : le gain doit rester positif à 95 % quand on rééchantillonne les journées. Sans lui, un modèle sans information passait parfois par chance.
+
+Les seuils du point 4 se règlent dans l'atelier (`model_min_sessions`, `model_min_obs`, `model_min_class`, `model_max_ece`, `model_min_bin`), **avant** d'examiner un test final. Ils sont copiés dans la fiche du modèle, et toute modification invalide les modèles existants.
 
 Un modèle est refusé si les données sont fictives, estimées ou sans droits confirmés, si les réglages ont changé, si la date est antérieure à sa validation, après 30 séances, ou si les entrées dérivent. Coefficients, moyennes, écarts-types, température et version de NumPy sont conservés avec chaque modèle.
 
@@ -102,16 +107,24 @@ Deux signaux simultanés : le coût aller-retour le plus faible par rapport au r
 - États d'un ordre : soumis, accepté, déclenché, partiel, exécuté, annulé, expiré, rejeté.
 - Variante OHLCV : exécution possible dès la barre suivante. Stop et objectif dans la même barre : scénario défavorable retenu, trade marqué ambigu. Peu représentatif du scalping.
 
-Frais de 1 USD par côté et marge de 3 000 USD par contrat sont des hypothèses fictives, pas des tarifs.
+Chaque exécution porte un identifiant unique, `ordre:Fn`, rattaché à son ordre, à son signal et à son trade. Les transactions du marché, les ordres du bot et ses exécutions s'affichent dans trois vues séparées.
+
+Frais de 1 USD par côté et marge de 3 000 USD par contrat sont des hypothèses fictives, pas des tarifs. Tant que vous n'avez pas déclaré vos propres valeurs (`costs_confirmed`), un test sur données importées porte la mention « Coûts supposés ».
 
 ## Changement d'échéance
 
-À plat, en début de séance. L'échéance la plus échangée sur la séance précédente est choisie après deux séances de domination. Un contrat est exclu cinq jours de marché avant sa première date limite, même sans domination. Aucun retour en arrière, aucune série ajustée. Sans échéance admissible, l'actif est bloqué.
+À plat, en début de séance. L'échéance la plus échangée sur la séance précédente est choisie après deux séances de domination. Un contrat est exclu cinq jours de marché avant sa première date limite, même sans domination. Aucun retour en arrière, aucune série ajustée. Sans échéance admissible, l'actif est bloqué. L'onglet **Imports** liste chaque échéance du jeu avec ses jours de marché restants et le motif de la décision.
 
 ## Annonces macroéconomiques
 
 Le consensus retenu est le dernier reçu avant la publication et avant la réception du chiffre. `Surprise = première valeur − consensus`, figée. Une révision ne la change pas. Standardisation facultative sur 12 à 24 surprises antérieures.
 
 Suspension : CPI, Core PCE et emploi de T−10 à 10 minutes après réception ; FOMC de T−15 à 20 minutes après réception, ou 15 minutes après la fin confirmée de la conférence ; autres annonces élevées de T−5 à T+5. Un retard, un programme incertain ou une fin de conférence inconnue maintient la suspension.
+
+Liste personnelle : `macro_add` fait d'une annonce secondaire une annonce élevée, `macro_skip` retire une annonce du filtre, globalement ou pour un seul actif. Les marges avant et après se règlent aussi par actif. Le calendrier affiche la suspension propre à MES, MNQ et MGC.
+
+Étude de l'apport du filtre : sans filtre, calendrier seul, strict, clôture préventive, réception retardée de 3 minutes (l'heure officielle ne bouge pas) et publication retardée de 2 minutes (les deux glissent). Aucun chiffre n'est connu du bot avant sa réception.
+
+Résumé du matin : il lit le calendrier public, les dernières valeurs, les révisions des 35 derniers jours et les messages officiels des trois derniers jours. Ce qui n'a pas été reçu est nommé, jamais supposé.
 
 Réaction : référence au dernier milieu bid/ask valide avant l'heure officielle. Deuxième lecture depuis la réception locale, seule utilisable par un bot. À 1 seconde, N/D si les données n'ont pas cette résolution.

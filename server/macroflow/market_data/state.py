@@ -16,7 +16,7 @@ TFS = (5, 15, 60)
 class Minute:
     __slots__ = ("start", "o", "h", "l", "c", "v", "buy", "sell", "unk", "pv", "p2v", "px", "n", "slot", "vwap", "sigma", "W", "PV", "P2V",
                  "delta", "D", "cov", "cvd", "imb_b", "imb_s", "stk_b", "stk_s", "ab_cand", "ab_conf", "rvol", "rvol_cum", "vcum", "tradable",
-                 "approx", "empty", "d3", "fp_event", "dh", "dl")
+                 "approx", "empty", "d3", "fp_event", "dh", "dl", "ex_hi", "ex_lo")
 
     def __init__(self, start):
         self.start = start
@@ -261,12 +261,14 @@ class InstrumentState:
         b.d3 = I.d_window(s.minutes[-3:], c.coverage_min) if len(s.minutes) >= 3 else None
         # Footprint
         b.imb_b, b.imb_s, b.stk_b, b.stk_s, b.ab_cand, b.ab_conf = [], [], [], [], 0, 0
+        b.ex_hi = b.ex_lo = False
         fp_ok = b.buy is not None and not b.empty and b.cov >= c.coverage_min - 1e-9
         if fp_ok:
             k = c.fp_row_ticks
             rows = I.fp_rows(b.px, k)
             b.imb_b, b.imb_s = I.imbalances(rows, k, c.fp_ratio, c.fp_min_dominant)
             b.stk_b, b.stk_s = I.stacks(b.imb_b, k, c.fp_stack), I.stacks(b.imb_s, k, c.fp_stack)
+            b.ex_hi, b.ex_lo = I.exhaustion(rows, k, c.exhaust_pct, c.fp_min_dominant, b.c)
             cand = I.absorption(b, b.D, vcl, self.vclass, c.absorption_delta, c.absorption_pctile)
             b.ab_cand = cand if cand and self._near_level(b, cand) else 0
         if len(s.minutes) > 1:

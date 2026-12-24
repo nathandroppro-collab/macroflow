@@ -2,13 +2,13 @@
 
 > Page écrite par `python scripts/generer_docs.py` à partir du code. Ne la modifiez pas à la main.
 
-106 paramètres. Chacun se règle dans l'**Atelier de stratégie**, globalement ou par actif. Le profil de premier démarrage est dans `config/global.json`, `config/MES.json`, `config/MNQ.json` et `config/MGC.json`.
+117 paramètres. Chacun se règle dans l'**Atelier de stratégie**, globalement ou par actif. Le profil de premier démarrage est dans `config/global.json`, `config/MES.json`, `config/MNQ.json` et `config/MGC.json`.
 
 **Quand un changement prend effet**
 
 - Un nouveau réglage s'applique au prochain cycle. Un trade ouvert garde les règles de sortie de la version qui l'a créé.
 - Un durcissement du risque s'applique tout de suite.
-- Les réglages de structure recalculent les séances depuis les mêmes événements : `session_start`, `session_end`, `first_entry`, `last_entry`, `force_flat`, `profile_row_ticks`, `value_area_pct`, `composite_sessions`, `nodes_enabled`, `fp_row_ticks`, `fp_ratio`, `fp_min_dominant`, `fp_stack`, `absorption_delta`, `absorption_pctile`, `rvol_sessions`, `rvol_min`, `rvol_cum_min`, `atr_period`, `coverage_min`, `zone_tol_atr`, `zone_tol_min`, `allow_estimated`.
+- Les réglages de structure recalculent les séances depuis les mêmes événements : `session_start`, `session_end`, `first_entry`, `last_entry`, `force_flat`, `profile_row_ticks`, `value_area_pct`, `composite_sessions`, `nodes_enabled`, `fp_row_ticks`, `fp_ratio`, `fp_min_dominant`, `fp_stack`, `exhaust_pct`, `absorption_delta`, `absorption_pctile`, `rvol_sessions`, `rvol_min`, `rvol_cum_min`, `atr_period`, `coverage_min`, `zone_tol_atr`, `zone_tol_min`, `allow_estimated`.
 - Figés dans chaque trade à l'ouverture : `scalp_tp_r`, `scalp_time_min`, `day_tp_r`, `trail_start_r`, `trail_atr5`, `hyb_tp1_r`, `hyb_tp2_r`, `hyb_tp3_r`, `hyb_single`, `d3_min`, `rvol_cum_min`.
 - Un changement dans les familles séance, vwap, volume profile, cvd, footprint, rvol, atr, analyse invalide les modèles de probabilités déjà validés.
 
@@ -62,6 +62,7 @@ Les valeurs initiales sont des hypothèses de recherche, ni optimales ni promess
 | `fp_ratio` | Ratio de déséquilibre diagonal | 3 | 3 | 3 | 1,5 à 6 | x | Achats en p contre ventes juste en dessous ; ventes en p contre achats juste au-dessus. Formule : `achats[p] / ventes[p-1] >= seuil`. |
 | `fp_min_dominant` | Volume dominant minimal par rangée | 10 | 8 | 3 | 1 à 10000 | contrats | Volume agressif minimal du côté dominant pour qu'un déséquilibre soit retenu. |
 | `fp_stack` | Rangées consécutives pour un empilement | 3 | 3 | 3 | 2 à 5 | rangées | Nombre de rangées voisines déséquilibrées dans le même sens. |
+| `exhaust_pct` | Épuisement : volume restant à l'extrême | 25 | 25 | 25 | 1 à 90 | % de la moyenne voisine | Au sommet d'une barre close sous sa rangée haute, les achats agressifs se tarissent ; au creux, ce sont les ventes. Information facultative, sans effet sur le score ni sur les entrées. Formule : `achats de la rangée haute <= seuil x moyenne des 3 rangées dessous`. |
 | `absorption_delta` | Delta relatif d'absorption | 0,25 | 0,25 | 0,25 | 0,05 à 0,9 | ratio | Delta relatif contraire à partir duquel une absorption est possible près d'un niveau connu. Formule : `D <= -seuil et clôture dans le tiers supérieur (achat)`. |
 | `absorption_pctile` | Percentile de volume d'absorption | 80 | 80 | 80 | 50 à 99 | percentile | Comparé aux 30 barres closes précédentes. Préchauffage : 30 barres closes. |
 
@@ -134,6 +135,7 @@ Les valeurs initiales sont des hypothèses de recherche, ni optimales ni promess
 | `slippage` | Glissement par ordre agressif | 1 | 2 | 1 | 0 à 50 | ticks | Dégradation ajoutée au prix de chaque ordre agressif, en plus du spread déjà payé. |
 | `fee_side_cents` | Frais simulés par côté et contrat | 100 | 100 | 100 | 0 à 5000 | cents USD | Hypothèse de calcul du résultat net. Aucune somme n'est à payer. |
 | `latency_ms` | Délai d'exécution simulé | 150 | 150 | 150 | 0 à 5000 | ms | Temps entre la décision et la prise en compte de l'ordre simulé. |
+| `costs_confirmed` | Frais et marge vérifiés chez votre courtier | non | non | non | — | — | À cocher après avoir saisi vos frais complets et votre marge réels. Sinon, tout test sur données importées est étiqueté « coûts supposés », donc non représentatif d'un compte. |
 | `margin_cents` | Marge fictive par contrat | 300000 | 300000 | 300000 | 0 à 1e+07 | cents USD | Marge de démonstration, sans rapport avec un tarif de courtier. |
 
 ## Risque
@@ -166,11 +168,15 @@ Les valeurs initiales sont des hypothèses de recherche, ni optimales ni promess
 | `macro_high_after` | Autres annonces élevées : après | 5 | 5 | 5 | 0 à 240 | minutes | Délai de prudence après ces annonces. |
 | `macro_flat_before` | Variante : clôture préventive | non | non | non | — | — | Ferme les positions au début d'une suspension. À comparer en laboratoire. |
 | `macro_spread_ok_s` | Spread conforme avant reprise | 30 | 30 | 30 | 0 à 600 | secondes | Durée pendant laquelle le spread doit rester conforme après une suspension. |
+| `macro_add` | Annonces ajoutées au filtre | aucun | aucun | aucun | — | familles ou mots du titre, séparés par des virgules | Une annonce secondaire citée ici suspend les entrées de cet actif comme une annonce élevée. Exemple : STOCKS, pétrole. Vide par défaut. |
+| `macro_skip` | Annonces retirées du filtre | aucun | aucun | aucun | — | familles ou mots du titre, séparés par des virgules | Une annonce citée ici ne suspend plus les entrées de cet actif, même majeure. À réserver aux comparaisons. Vide par défaut. |
 
 ## Analyse
 
 | Paramètre | Libellé | MES | MNQ | MGC | Bornes | Unité | Aide |
 |---|---|---|---|---|---|---|---|
+| `horizon_scalp` | Horizon court : durée projetée | 5 | 5 | 5 | 1 à 15 | minutes | Période que l'analyse cherche à prévoir en scalping. Les barres lues ne changent pas. Toute modification impose de revalider les probabilités. Commun aux trois actifs. |
+| `horizon_day` | Horizon long : durée projetée | 30 | 30 | 30 | 16 à 120 | minutes | Période que l'analyse cherche à prévoir en day trading. Les barres lues ne changent pas. Toute modification impose de revalider les probabilités. Commun aux trois actifs. |
 | `w5_v` | 5 min : poids VWAP | 0,3 | 0,3 | 0,3 | 0 à 1 | — | Part de la composante VWAP. Les trois poids 5 min totalisent 1. |
 | `w5_p` | 5 min : poids Volume Profile | 0,2 | 0,2 | 0,2 | 0 à 1 | — | Part de la composante Volume Profile. |
 | `w5_f` | 5 min : poids Flux (CVD + Footprint) | 0,5 | 0,5 | 0,5 | 0 à 1 | — | Part du flux : CVD et Footprint réunis, car ils lisent les mêmes transactions. |
@@ -182,6 +188,11 @@ Les valeurs initiales sont des hypothèses de recherche, ni optimales ni promess
 | `band5_atr` | 5 min : demi-bande de range | 0,5 | 0,5 | 0,5 | 0,05 à 5 | ATR 5 min | Largeur de la zone neutre autour du prix de départ, à 5 minutes. Formule : `b5 = max(2 ticks, k·ATR5)`. |
 | `band30_atr` | 30 min : demi-bande de range | 0,75 | 0,75 | 0,75 | 0,05 à 5 | ATR 15 min | Largeur de la zone neutre autour du prix de départ, à 30 minutes. Formule : `b30 = max(2 ticks, k·ATR15)`. |
 | `model_validity` | Validité d'un modèle calibré | 30 | 30 | 30 | 1 à 250 | séances | Au-delà, les probabilités disparaissent jusqu'à une nouvelle validation. Commun aux trois actifs. |
+| `model_min_sessions` | Modèles : séances de test exigées | 60 | 60 | 60 | 20 à 500 | séances | À fixer avant d'examiner un test final, jamais après. Toute modification invalide les modèles déjà validés. Commun aux trois actifs. |
+| `model_min_obs` | Modèles : observations de test exigées | 300 | 300 | 300 | 100 à 20000 | observations | Fenêtres de prévision sans chevauchement, par actif et horizon. À fixer avant d'examiner un test final. Commun aux trois actifs. |
+| `model_min_class` | Modèles : cas exigés pour chaque scénario | 30 | 30 | 30 | 10 à 2000 | cas | Nombre minimal de hausses, de baisses et de ranges observés dans le test final. À fixer avant de l'examiner. Commun aux trois actifs. |
+| `model_max_ece` | Modèles : écart de calibration admis | 0,08 | 0,08 | 0,08 | 0,01 à 0,2 | écart moyen | Écart moyen toléré entre probabilité prévue et fréquence observée, sur cinq tranches. À fixer avant d'examiner un test final. Commun aux trois actifs. |
+| `model_min_bin` | Modèles : cas exigés dans la tranche affichée | 30 | 30 | 30 | 10 à 2000 | cas | En dessous, la probabilité du scénario dominant n'est pas affichée pour cette analyse. Commun aux trois actifs. |
 
 ## GEX
 

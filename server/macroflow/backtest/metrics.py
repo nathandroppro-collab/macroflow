@@ -57,6 +57,16 @@ def drawdown(eq, ts, start):
     return {"cents": mx, "pct": mxp, "duration_min": md // MIN}
 
 
+def underwater(eq: list, start: int, n: int = 700) -> list:
+    """Courbe de drawdown [(instant, écart au plus haut)], réduite pour l'affichage sans perdre le creux de chaque tranche."""
+    pk, L = start, []
+    for t, e in eq:
+        pk = max(pk, e)
+        L.append((t, e - pk))
+    k = max(1, len(L) // n)
+    return [min(L[i:i + k], key=lambda x: (x[1], -x[0])) for i in range(0, len(L), k)]
+
+
 def group(trades, key):
     out: dict = {}
     for t in trades:

@@ -20,14 +20,21 @@ function Clock() {
     <div className="opt2" title="Serveur vers affichage, estimé sur ce poste"><span>Affichage</span><b className={link === "ok" ? "" : "am"}>{link !== "ok" ? "coupé" : lat ? `${num(lat.p50, 0)} ms` : s.playing ? "délai inconnu" : "au repos"}</b></div></div>;
 }
 
+/** Compteur de l'analyse en cours, depuis le clic. */
+function Tick() {
+  const [t0] = useState(() => performance.now()), [n, up] = useState(0);
+  useEffect(() => { const i = setInterval(() => up((x) => x + 1), 100); return () => clearInterval(i); }, []);
+  return <span data-n={n}>{num((performance.now() - t0) / 1000, 1)} s</span>;
+}
+
 function Top() {
   const s = use((x) => x.s), an = use((x) => x.analysing), gex = use((x) => x.gex), ai = use((x) => x.ainst), ah = use((x) => x.ahor), mode = use((x) => x.mode), a = use((x) => x.analysis);
-  const b = s?.bot;
+  const b = s?.bot, hz = s?.horizons ?? { 5: 5, 30: 30 };
   return <header className="top">
     <button className="logo" onClick={() => go("marches")} aria-label="MACROFLOW, retour aux marchés"><svg viewBox="0 0 32 32" aria-hidden><path d="M3 20c5 0 4-11 9-11s4 9 8 9 3-7 9-7" fill="none" stroke="#44C8FF" strokeWidth="2.6" strokeLinecap="round" /><path d="M3 26h26" stroke="#2EC4A6" strokeWidth="2" strokeLinecap="round" /></svg>MACROFLOW</button>
-    <div className="ana"><Btn kind="main" onClick={() => (an ? cancelAnalysis() : analyse())} disabled={!s}>{an ? `Annuler · ${a?.stages?.[a.stage] ?? "Préparation"}` : "Analyser maintenant"}</Btn>
+    <div className="ana"><Btn kind="main" onClick={() => (an ? cancelAnalysis() : analyse())} disabled={!s}>{an ? <>Annuler · {a?.stages?.[a.stage] ?? "Préparation"} · <Tick /></> : "Analyser maintenant"}</Btn>
       <select aria-label="Actifs à analyser" value={ai} onChange={(e) => set({ ainst: e.target.value as Any })}><option value="all">Les 3 actifs</option>{INSTS.map((i) => <option key={i}>{i}</option>)}</select>
-      <select aria-label="Horizons" value={ah} onChange={(e) => set({ ahor: e.target.value as Any })}><option value="both">5 et 30 min</option><option value="5">Scalping · 5 min</option><option value="30">Day trading · 30 min</option></select>
+      <select aria-label="Horizons" value={ah} onChange={(e) => set({ ahor: e.target.value as Any })}><option value="both">Les deux</option><option value="5">Scalping · {hz[5]} min</option><option value="30">Day trading · {hz[30]} min</option></select>
       <Switch on={gex} set={toggleGex} title="N'agit que sur l'analyse. Aucun ordre, aucun stop, aucune limite n'est modifié.">Inclure le GEX dans l'analyse</Switch></div>
     {s && <Clock />}
     <div className="mode"><select aria-label="Mode de données" value={mode} onChange={(e) => connect(e.target.value as Mode)}><option value="demo">Démo</option><option value="replay">Replay</option><option value="paper">Simulation continue</option></select>{s && <span className={cls("badge", s.badge.kind)} title={s.badge.text}>{s.mode === "demo" ? "DONNÉES FICTIVES" : s.badge.text}</span>}</div>

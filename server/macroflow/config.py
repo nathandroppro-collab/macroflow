@@ -3,7 +3,7 @@
 Le navigateur lit ce registre par l'API et ne contient aucun seuil.
 """
 from __future__ import annotations
-import hashlib, json, copy
+import hashlib, json, copy, re
 from dataclasses import dataclass, asdict, replace
 from .instruments import ROOTS
 
@@ -30,6 +30,8 @@ class P:
         v = self.default["MES"] if isinstance(self.default, dict) else self.default
         if self.key.startswith("anchor_"):
             return "anchor"
+        if self.key in ("macro_add", "macro_skip"):
+            return "list"
         return "bool" if isinstance(v, bool) else "choice" if self.choices else "time" if isinstance(v, str) else "int" if isinstance(v, int) else "float"
 
 
@@ -64,6 +66,7 @@ PARAMS: list[P] = [
     P("fp_ratio", "footprint", "Ratio de déséquilibre diagonal", 3.0, 1.5, 6.0, "x", "Achats en p contre ventes juste en dessous ; ventes en p contre achats juste au-dessus.", "achats[p] / ventes[p-1] >= seuil"),
     P("fp_min_dominant", "footprint", "Volume dominant minimal par rangée", T3(10, 8, 3), 1, 10000, "contrats"),
     P("fp_stack", "footprint", "Rangées consécutives pour un empilement", 3, 2, 5, "rangées"),
+    P("exhaust_pct", "footprint", "Épuisement : volume restant à l'extrême", 25.0, 1.0, 90.0, "% de la moyenne voisine", formula="achats de la rangée haute <= seuil x moyenne des 3 rangées dessous"),
     P("absorption_delta", "footprint", "Delta relatif d'absorption", 0.25, 0.05, 0.9, "ratio", formula="D <= -seuil et clôture dans le tiers supérieur (achat)"),
     P("absorption_pctile", "footprint", "Percentile de volume d'absorption", 80.0, 50.0, 99.0, "percentile", "Comparé aux 30 barres closes précédentes.", warmup="30 barres closes"),
     # RVOL ---------------------------------------------------------------------------------------
@@ -112,6 +115,7 @@ PARAMS: list[P] = [
     P("slippage", "execution", "Glissement par ordre agressif", T3(1, 2, 1), 0, 50, "ticks"),
     P("fee_side_cents", "execution", "Frais simulés par côté et contrat", 100, 0, 5000, "cents USD", "Hypothèse de calcul du résultat net. Aucune somme n'est à payer."),
     P("latency_ms", "execution", "Délai d'exécution simulé", 150, 0, 5000, "ms"),
+    P("costs_confirmed", "execution", "Frais et marge vérifiés chez votre courtier", False),
     P("margin_cents", "execution", "Marge fictive par contrat", 300000, 0, 10_000_000, "cents USD", "Marge de démonstration, sans rapport avec un tarif de courtier."),
     # Risque -------------------------------------------------------------------------------------
     P("start_equity_cents", "risque", "Solde virtuel initial", 5_000_000, 10_000, 10**12, "cents USD", "Montant fictif. Aucun versement.", scope=G),
@@ -136,7 +140,11 @@ PARAMS: list[P] = [
     P("macro_high_after", "macro", "Autres annonces élevées : après", 5, 0, 240, "minutes"),
     P("macro_flat_before", "macro", "Variante : clôture préventive", False, help="Ferme les positions au début d'une suspension. À comparer en laboratoire."),
     P("macro_spread_ok_s", "macro", "Spread conforme avant reprise", 30, 0, 600, "secondes"),
+    P("macro_add", "macro", "Annonces ajoutées au filtre", "", unit="familles ou mots du titre, séparés par des virgules"),
+    P("macro_skip", "macro", "Annonces retirées du filtre", "", unit="familles ou mots du titre, séparés par des virgules"),
     # Analyse ------------------------------------------------------------------------------------
+    P("horizon_scalp", "analyse", "Horizon court : durée projetée", 5, 1, 15, "minutes", scope=G),
+    P("horizon_day", "analyse", "Horizon long : durée projetée", 30, 16, 120, "minutes", scope=G),
     P("w5_v", "analyse", "5 min : poids VWAP", 0.30, 0.0, 1.0), P("w5_p", "analyse", "5 min : poids Volume Profile", 0.20, 0.0, 1.0),
     P("w5_f", "analyse", "5 min : poids Flux (CVD + Footprint)", 0.50, 0.0, 1.0),
     P("w30_v", "analyse", "30 min : poids VWAP", 0.45, 0.0, 1.0), P("w30_p", "analyse", "30 min : poids Volume Profile", 0.30, 0.0, 1.0),
@@ -146,6 +154,11 @@ PARAMS: list[P] = [
     P("band5_atr", "analyse", "5 min : demi-bande de range", 0.50, 0.05, 5.0, "ATR 5 min", formula="b5 = max(2 ticks, k·ATR5)"),
     P("band30_atr", "analyse", "30 min : demi-bande de range", 0.75, 0.05, 5.0, "ATR 15 min", formula="b30 = max(2 ticks, k·ATR15)"),
     P("model_validity", "analyse", "Validité d'un modèle calibré", 30, 1, 250, "séances", scope=G),
+    P("model_min_sessions", "analyse", "Modèles : séances de test exigées", 60, 20, 500, "séances", scope=G),
+    P("model_min_obs", "analyse", "Modèles : observations de test exigées", 300, 100, 20000, "observations", scope=G),
+    P("model_min_class", "analyse", "Modèles : cas exigés pour chaque scénario", 30, 10, 2000, "cas", scope=G),
+    P("model_max_ece", "analyse", "Modèles : écart de calibration admis", 0.08, 0.01, 0.2, "écart moyen", scope=G),
+    P("model_min_bin", "analyse", "Modèles : cas exigés dans la tranche affichée", 30, 10, 2000, "cas", scope=G),
     # GEX ----------------------------------------------------------------------------------------
     P("gex_strike_s", "gex", "Recalcul des expositions", 5, 1, 300, "secondes", scope=G), P("gex_level_s", "gex", "Recalcul des niveaux", 10, 1, 600, "secondes", scope=G),
     P("gex_flip_range", "gex", "Plage de recherche du Gamma Flip", 5.0, 0.5, 20.0, "% autour du prix", scope=G),
@@ -164,6 +177,17 @@ _HELP = {
     "divergence_window": 'Écart maximal entre les deux pivots comparés.',
     "fp_row_ticks": 'Regroupe les prix du Footprint. Une rangée plus large lisse les déséquilibres.',
     "fp_min_dominant": "Volume agressif minimal du côté dominant pour qu'un déséquilibre soit retenu.",
+    "exhaust_pct": "Au sommet d'une barre close sous sa rangée haute, les achats agressifs se tarissent ; au creux, ce sont les ventes. Information facultative, sans effet sur le score ni sur les entrées.",
+    "macro_add": "Une annonce secondaire citée ici suspend les entrées de cet actif comme une annonce élevée. Exemple : STOCKS, pétrole. Vide par défaut.",
+    "macro_skip": "Une annonce citée ici ne suspend plus les entrées de cet actif, même majeure. À réserver aux comparaisons. Vide par défaut.",
+    "costs_confirmed": "À cocher après avoir saisi vos frais complets et votre marge réels. Sinon, tout test sur données importées est étiqueté « coûts supposés », donc non représentatif d'un compte.",
+    "model_min_sessions": "À fixer avant d'examiner un test final, jamais après. Toute modification invalide les modèles déjà validés.",
+    "model_min_obs": "Fenêtres de prévision sans chevauchement, par actif et horizon. À fixer avant d'examiner un test final.",
+    "model_min_class": "Nombre minimal de hausses, de baisses et de ranges observés dans le test final. À fixer avant de l'examiner.",
+    "model_max_ece": "Écart moyen toléré entre probabilité prévue et fréquence observée, sur cinq tranches. À fixer avant d'examiner un test final.",
+    "model_min_bin": "En dessous, la probabilité du scénario dominant n'est pas affichée pour cette analyse.",
+    "horizon_scalp": "Période que l'analyse cherche à prévoir en scalping. Les barres lues ne changent pas. Toute modification impose de revalider les probabilités.",
+    "horizon_day": "Période que l'analyse cherche à prévoir en day trading. Les barres lues ne changent pas. Toute modification impose de revalider les probabilités.",
     "fp_stack": 'Nombre de rangées voisines déséquilibrées dans le même sens.',
     "absorption_delta": "Delta relatif contraire à partir duquel une absorption est possible près d'un niveau connu.",
     "rvol_min": 'La minute de confirmation doit dépasser ce multiple du volume habituel du créneau. Le volume ne donne jamais le sens.',
@@ -255,7 +279,7 @@ class Eff(dict):
     __getattr__ = dict.__getitem__
 
 
-def default_doc(name="Profil initial", common=False) -> dict:
+def default_doc(name="Bac à sable", common=False) -> dict:
     """common=True : configuration commune (valeurs MES partout), pour mesurer l'intérêt de la personnalisation."""
     g, ov = {}, {r: {} for r in ROOTS}
     for p in PARAMS:
@@ -288,6 +312,11 @@ def read_files(folder) -> dict:
     return validate({"name": g["name"], "global": g["parametres"], "overrides": {r: json.loads((folder / f"{r}.json").read_text("utf-8"))["exceptions"] for r in ROOTS}})
 
 
+def words(v: str) -> list[str]:
+    """Liste saisie par l'utilisateur : mots séparés par des virgules, sans doublon, en majuscules."""
+    return list(dict.fromkeys(x.strip().upper() for x in re.split(r"[,;]", v or "") if x.strip()))
+
+
 def effective(doc: dict, root: str) -> Eff:
     e = Eff()
     for p in PARAMS:
@@ -306,6 +335,9 @@ def _check(p: P, v, where):
         return v if v in p.choices else err(f"choix possibles : {', '.join(p.choices)}")
     if p.kind == "anchor" and v in ("", "event", "pivot_high", "pivot_low"):
         return v
+    if p.kind == "list":
+        L = words(v) if isinstance(v, str) else None
+        return ", ".join(L) if L is not None and len(L) <= 20 and all(re.fullmatch(r"[\w .'/&-]{2,40}", x) for x in L) else err("mots séparés par des virgules attendus, 20 au plus")
     if p.kind in ("time", "anchor"):
         try:
             h, m = str(v).split(":")

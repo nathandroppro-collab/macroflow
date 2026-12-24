@@ -8,7 +8,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 from ..timeutil import to_us, SEC, MIN, ny_date, iso, parse_iso, number, zone as zone_of
-from ..instruments import SPECS, ROOTS, Contract, select_contract
+from ..instruments import SPECS, ROOTS, Contract, eligibility, select_contract
 from ..calendars.market import MarketCalendar
 from .synthetic import Ticks, to_events, merge, LAT
 
@@ -355,7 +355,7 @@ class Datasets:
         cal, known = self.calendar(ds)
         vol, con = self.volumes(ds), self.contracts(ds)
         fict = bool(self.meta(ds).get("fictive"))
-        out, block, notes = {}, {}, []
+        out, block, notes, due = {}, {}, [], []
         for r, dv in vol.items():
             cur, days = None, sorted(d for d in dv if cal.is_open(d))
             ids = {c for d in dv.values() for c in d}
@@ -378,7 +378,14 @@ class Datasets:
                         notes.append({"day": str(d), "root": r, "contract": dec.contract.contract_id, "reason": dec.reason, "forced": dec.forced})
                     cur = dec.contract
                 out.setdefault(r, {})[d] = cur.contract_id
-        return {"contracts": out, "block": block, "rolls": notes, "days": sorted({d for x in out.values() for d in x})}
+            if days and not fict:                     # état des échéances à la dernière séance du jeu
+                d = days[-1]
+                span = [x for x in (d + timedelta(i) for i in range(400)) if cal.is_open(x)]
+                for c in sorted(allc, key=lambda c: (c.month, c.contract_id)):
+                    ok, left, why = eligibility(c, d, span, 5, cur if cur and cur.contract_id != c.contract_id else None)
+                    due.append({"root": r, "contract": c.contract_id, "month": c.month, "last_trade": str(c.last_trade) if c.last_trade else None, "first_notice": str(c.first_notice) if c.first_notice else None, "days_left": left,
+                                "volume": vol[r][d].get(c.contract_id, 0), "ok": ok, "reason": why, "active": out.get(r, {}).get(d) == c.contract_id, "day": str(d)})
+        return {"contracts": out, "expiries": due, "block": block, "rolls": notes, "days": sorted({d for x in out.values() for d in x})}
 
     def ticks(self, ds, root, contract, a, b, view="observed", est_age_us=None) -> Ticks | None:
         """Transactions d'une séance passée. est_age_us : classe les agresseurs inconnus par la cotation antérieure."""

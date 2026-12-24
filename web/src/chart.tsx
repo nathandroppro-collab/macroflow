@@ -94,7 +94,13 @@ class View {
     const T0 = R[beg][0], ix = (t: number) => { let a = 0, b = R.length - 1; while (a < b) { const m = (a + b + 1) >> 1; R[m][0] <= t ? (a = m) : (b = m - 1); } return a + Math.min(1, Math.max(0, (t - R[a][0]) / (d.tf * 60e6))) - 0.5; };
     for (const a of d.anchors) { g.strokeStyle = C.amber; g.beginPath(); a.line.forEach(([t, v]: number[], i: number) => { const x = X(ix(t)), y = Y(v); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); }
     if (o.macro) for (const m of d.macro) {
-      for (const [t, c, dash] of [[m.t, C.amber, [4, 4]], [m.recv, C.amber, []]] as [number, string, number[]][]) if (t && t >= T0 && t <= R[R.length - 1][0] + d.tf * 60e6) { const x = Math.round(X(ix(t))) + 0.5; g.strokeStyle = rgba(c, 0.75); g.setLineDash(dash); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, ph); g.stroke(); g.setLineDash([]); if (!dash.length) { g.fillStyle = C.amber; g.textAlign = "left"; g.fillText(m.title, x + 5, ph - 10); } }
+      // heure prévue : tirets et triangle creux. Réception réelle : trait plein et triangle plein.
+      for (const got of [false, true]) {
+        const t = got ? m.recv : m.t; if (!t || t < T0 || t > R[R.length - 1][0] + d.tf * 60e6) continue;
+        const x = Math.round(X(ix(t))) + 0.5; g.strokeStyle = rgba(C.amber, got ? 0.85 : 0.6); g.setLineDash(got ? [] : [4, 4]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, ph); g.stroke(); g.setLineDash([]);
+        g.beginPath(); g.moveTo(x - 5, 1); g.lineTo(x + 5, 1); g.lineTo(x, 9); g.closePath(); g.strokeStyle = C.amber; g.fillStyle = got ? C.amber : C.bg; g.fill(); g.stroke();
+        g.fillStyle = C.amber; g.textAlign = "left"; g.fillText(got ? `${m.title}, reçu ${ny(t, true)}` : `${m.recv ? "" : `${m.title}, `}prévu ${ny(t)}`, x + 6, ph - (got || !m.recv ? 10 : 23));
+      }
     }
     if (o.div) for (const v of d.divergences) { if (v.to < T0) continue; g.strokeStyle = v.sens === "haussière" ? C.up : C.dn; g.setLineDash([2, 2]); g.beginPath(); g.moveTo(X(ix(v.from) + 0.5), Y(v.p1)); g.lineTo(X(ix(v.to) + 0.5), Y(v.p2)); g.stroke(); g.setLineDash([]); }
     // positions ouvertes : entrée, stop, objectifs
@@ -141,7 +147,7 @@ class View {
         g.stroke(); g.lineWidth = 1;
       }
       const hr = this.hover(R, X), r = hr != null ? R[hr] : S[S.length - 1].length > 8 ? S[S.length - 1] : S[S.length - 2] ?? S[S.length - 1];
-      g.fillStyle = C.mute; g.fillText(k === "cvd" ? `CVD ${big(r[8])}   delta ${sgn(r[9], 0)}   D3 ${sgn(r[13], 3)}` : k === "rvol" ? `RVOL barre ${num(r[10])}   cumulé ${num(r[11])}` : `ATR ${d.tf} min ${num(r[12])} points`, 8, y0 + 10);
+      g.fillStyle = C.mute; g.fillText(k === "cvd" ? `CVD ${big(r[8])}   delta ${sgn(r[9], 0)}   D3 ${sgn(r[13], 3)}   volume classé ${r[20] == null ? "N/D" : `${num(r[20], 0)} %`}` : k === "rvol" ? `RVOL barre ${num(r[10])}   cumulé ${num(r[11])}` : `ATR ${d.tf} min ${num(r[12])} points`, 8, y0 + 10);
       g.fillStyle = C.dim; g.fillText(k === "cvd" ? big(b) : num(b, 2), pw + 6, y0 + 14); g.fillText(k === "cvd" ? big(a) : num(a, 2), pw + 6, y0 + sh - 7);
       g.restore();
     });
@@ -153,7 +159,12 @@ class View {
       if (this.mx >= 0 && this.my < ph) { g.font = `600 11.5px ${FONT}`; tag(this.my, num(Math.round(P(this.my) / d.tick) * d.tick, d.decimals), C.raise, C.text); }
       g.font = `11px ${FONT}`; const tt = dayTime(r[0]), tw = g.measureText(tt).width + 12; g.fillStyle = C.raise; g.fillRect(x - tw / 2, h - BOT, tw, BOT); g.fillStyle = C.text; g.textAlign = "center"; g.fillText(tt, x, h - BOT / 2);
       const s = pw < 520 ? `C ${num(r[4], d.decimals)}  VWAP ${num(r[6], d.decimals)}` : `O ${num(r[1], d.decimals)}  H ${num(r[2], d.decimals)}  B ${num(r[3], d.decimals)}  C ${num(r[4], d.decimals)}  Vol ${big(r[5])}  VWAP ${num(r[6], d.decimals)}`;
-      g.textAlign = "right"; const sw = g.measureText(s).width; g.fillStyle = rgba(C.bg, 0.85); g.fillRect(pw - sw - 16, 4, sw + 12, 17); g.fillStyle = C.text; g.fillText(s, pw - 10, 13);
+      g.textAlign = "right"; const say = (q: string, y: number) => { const sw = g.measureText(q).width; g.fillStyle = rgba(C.bg, 0.85); g.fillRect(pw - sw - 16, y, sw + 12, 17); g.fillStyle = C.text; g.fillText(q, pw - 10, y + 9); };
+      say(s, 4);
+      if (o.profile && d.profile.length && this.mx >= 0 && this.my < ph) {                 // volume échangé à ce prix et part de la séance
+        const p = P(this.my), q = d.profile.find((z: number[]) => p >= z[0] - d.tick / 2 && p < z[0] + d.row - d.tick / 2); let tot = 0; for (const z of d.profile) tot += z[1];
+        say(q ? `Volume ${d.row > d.tick ? `de ${num(q[0], d.decimals)} à ${num(q[0] + d.row - d.tick, d.decimals)}` : `à ${num(q[0], d.decimals)}`} : ${num(q[1], 0)}, ${num((100 * q[1]) / tot, 1)} % de la séance` : "Aucun volume échangé à ce prix", 22);
+      }
     }
     g.strokeStyle = C.line; g.beginPath(); g.moveTo(pw + 0.5, 0); g.lineTo(pw + 0.5, h); g.stroke();
     this.X = X; this.P = P; this.R = R; this.ph = ph; this.pw = pw;
@@ -194,7 +205,7 @@ export function Chart({ data, live, last, opts, gex, notes, onNote, drawing, foc
 }
 
 /** Courbes simples : séries [[x, y]], survol avec valeurs. */
-export function Lines({ series, height = 200, x = (v: number) => String(v), y = (v: number) => num(v), zero, marks, step }: { series: { name: string; color: string; data: [number, number][]; axis?: 1 | 2 }[]; height?: number; x?: (v: number) => string; y?: (v: number, i: number) => string; zero?: boolean; marks?: { x: number; t: string }[]; step?: boolean }) {
+export function Lines({ series, height = 200, x = (v: number) => String(v), y = (v: number) => num(v), zero, marks, step, legend = true }: { series: { name: string; color: string; data: [number, number][]; axis?: 1 | 2 }[]; height?: number; x?: (v: number) => string; y?: (v: number, i: number) => string; zero?: boolean; marks?: { x: number; t: string }[]; step?: boolean; legend?: boolean }) {
   const cv = useRef<HTMLCanvasElement>(null), [m, setM] = useState<number | null>(null), box = useRef<HTMLDivElement>(null), [w, setW] = useState(600);
   useEffect(() => { const r = new ResizeObserver(([e]) => setW(e.contentRect.width)); r.observe(box.current!); return () => r.disconnect(); }, []);
   useEffect(() => {
@@ -221,7 +232,7 @@ export function Lines({ series, height = 200, x = (v: number) => String(v), y = 
     }
   }, [series, w, height, m, marks]);
   return <div ref={box} className="lines"><canvas ref={cv} style={{ width: "100%", height }} onPointerMove={(e) => setM(e.nativeEvent.offsetX)} onPointerLeave={() => setM(null)} role="img" aria-label={series.map((s) => s.name).join(", ")} />
-    <div className="legend">{series.map((s) => <span key={s.name}><i style={{ background: s.color }} />{s.name}</span>)}</div></div>;
+    {legend && <div className="legend">{series.map((s) => <span key={s.name}><i style={{ background: s.color }} />{s.name}</span>)}</div>}</div>;
 }
 
 export function Spark({ rows, live, w = 220, h = 46 }: { rows: number[][]; live: number[] | null; w?: number; h?: number }) {

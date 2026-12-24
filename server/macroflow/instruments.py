@@ -84,6 +84,19 @@ class RollDecision:
     forced: bool = False
 
 
+def eligibility(c: Contract, day: date, trading_days: list[date], exclusion_days: int = 5, current: Contract | None = None) -> tuple[bool, int | None, str]:
+    """(admissible, jours de marché avant la première date limite, motif)."""
+    miss = c.missing()
+    if miss:
+        return False, None, "données absentes : " + ", ".join(miss)
+    left = sum(1 for d in trading_days if day <= d < c.limit_date)
+    if left < exclusion_days:
+        return False, left, f"à moins de {exclusion_days} jours de marché de sa date limite"
+    if current and c.month < current.month:
+        return False, left, "antérieure à l'échéance en cours"
+    return True, left, "admissible"
+
+
 def select_contract(current: Contract | None, contracts: list[Contract], day: date, trading_days: list[date],
                     volumes: dict[date, dict[str, int]], exclusion_days: int = 5) -> RollDecision:
     """Choix d'échéance à plat, en début de séance `day`.
@@ -92,13 +105,7 @@ def select_contract(current: Contract | None, contracts: list[Contract], day: da
     consécutives de domination sont exigées pour changer, sauf exclusion de sécurité. Jamais de
     retour vers une échéance plus ancienne.
     """
-    def days_left(c: Contract) -> int:
-        lim = c.limit_date
-        return 10**6 if lim is None else sum(1 for d in trading_days if day <= d < lim)
-
-    ok = [c for c in contracts if not c.missing() and days_left(c) >= exclusion_days]
-    if current:
-        ok = [c for c in ok if c.month >= current.month]
+    ok = [c for c in contracts if eligibility(c, day, trading_days, exclusion_days, current)[0]]
     if not ok:
         return RollDecision(None, "Aucune échéance admissible : automatisation bloquée", True)
     past = sorted(d for d in volumes if d < day)

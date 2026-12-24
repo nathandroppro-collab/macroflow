@@ -8,8 +8,17 @@ from ..indicators import core as I
 from .scoring import clip, scores, impulse, band_ticks, LAB
 from ..strategies.rules import NIV, r2
 
-H = {5: dict(atr=5, w="w5", band="band5_atr", fp=3, name="Scalping · 5 min"), 30: dict(atr=15, w="w30", band="band30_atr", fp=15, name="Day trading · 30 min")}
+H = {5: dict(atr=5, w="w5", band="band5_atr", fp=3, name="Scalping", key="horizon_scalp"), 30: dict(atr=15, w="w30", band="band30_atr", fp=15, name="Day trading", key="horizon_day")}
 FR = {"haussier": 1, "baissier": -1}
+
+
+def span(cfg, h: int) -> int:
+    """Durée projetée en minutes. h (5 ou 30) désigne le profil de lecture, court ou long ; la durée se règle dans l'atelier."""
+    return int(cfg[H[h]["key"]])
+
+
+def title(cfg, h: int) -> str:
+    return f"{H[h]['name']} · {span(cfg, h)} min"
 
 
 def _sens(x, eps=1e-9, neutral="neutre"):
@@ -212,7 +221,7 @@ def _cards(st, h, k, now) -> list[dict]:
           M("Détail", " ; ".join(lst) or "aucun empilement"), M("POC de barre", P(poc), None, sp.unit, te), M("Rangées exclues (dénominateur nul ou bord)", exc, None, "rangées", te),
           M("Absorptions possibles", " ; ".join(f"{hm(x.start)} {'achat' if x.ab_cand > 0 else 'vente'}" for x in win if x.ab_cand) or "aucune", None, "", None, "Une absorption non confirmée ne compte pas.", "absorption_delta"),
           M("Absorptions confirmées", " ; ".join(f"{hm(x.start)} {'achat' if x.ab_conf > 0 else 'vente'}" for x in win if x.ab_conf) or "aucune", None, "", None, "clôture suivante au-delà de la barre d'absorption"),
-          M("Épuisement", "non calculé", None, "", None, "Lecture facultative, absente de cette version : aucun effet sur le score.")]
+          M("Épuisement possible", " ; ".join(f"{hm(x.start)} {'acheteurs au sommet' if x.ex_hi else 'vendeurs au creux'}" for x in win if x.ex_hi or x.ex_lo) or "aucun", None, "", None, "Information facultative, aucun effet sur le score.", "exhaust_pct")]
     contra = k["F"] is not None and any(x > 0 for x in k["fp_events"]) and any(x < 0 for x in k["fp_events"])
     card("footprint", "Footprint", "contradictoire" if contra else lat(k["F"]), "Transactions signées requises" if k["F"] is None else f"{nb} empilement(s) acheteur(s), {ns} vendeur(s) sur {z['fp']} min",
          f"Flux, moitié du poids {fr(w[2])}", None if k["F"] is None or ct[2] is None else w[2] * k["F"] / 2, k["F"] is not None, mt, f"F = moyenne des événements par minute = {fr(k['F'], 3)}")
@@ -262,7 +271,7 @@ def analyse(st, h: int, now: int, *, gates=None, macro=None, live_quote=True) ->
     m = s.minutes[-1] if s and s.minutes else None
     cards = _cards(st, h, k, now)
     navail = sum(x["available"] for x in cards)
-    out = {"inst": sp.root, "contract": st.contract_id, "horizon": h, "horizon_name": z["name"], "t_ref": now, "p0_time": m.end if m else None, "p0": P(m.c) if m else None, "p0_ticks": m.c if m else None,
+    out = {"inst": sp.root, "contract": st.contract_id, "horizon": h, "minutes": span(c, h), "horizon_name": title(c, h), "spread": None if st.spread is None else int(st.spread), "spread_max": c.spread_max, "t_ref": now, "p0_time": m.end if m else None, "p0": P(m.c) if m else None, "p0_ticks": m.c if m else None,
            "last_price": P(st.last), "last_time": st.last_recv, "available": navail, "indicators": cards, "missing": k["missing"], "scores": None, "parts": None, "status": "nd", "band": None, "components": None,
            "undecided": False, "contradictory": False, "dominant": None, "gap_points": None, "arguments": [], "counter": None, "levels": [], "text": "", "end_time": None, "probabilities": None, "outcome": None}
     age = None if st.last_recv is None else round((now - max(st.last_recv, st.q_recv or 0)) / SEC, 1)
@@ -274,7 +283,7 @@ def analyse(st, h: int, now: int, *, gates=None, macro=None, live_quote=True) ->
     if m and k["atr"]:
         b = band_ticks(c[z["band"]], k["atr"])
         out["band"] = {"ticks": b, "points": P(b), "low": P(m.c - b), "high": P(m.c + b)}
-        out["end_time"] = m.end + h * MIN
+        out["end_time"] = m.end + span(c, h) * MIN
     if macro:
         out["macro"] = macro
     if gates is not None:
@@ -335,4 +344,5 @@ def horizon_note(rows: list[dict]) -> str:
         return ""
     L = lambda r: "indécis" if r["undecided"] else LAB[r["dominant"]].lower()
     a, b = L(d[5]), L(d[30])
-    return f"{a[0].upper() + a[1:]} à court terme et sur 30 min" if a == b else f"{a[0].upper() + a[1:]} à court terme, {b} sur 30 min"
+    n = d[30].get("minutes", 30)
+    return f"{a[0].upper() + a[1:]} à court terme et sur {n} min" if a == b else f"{a[0].upper() + a[1:]} à court terme, {b} sur {n} min"

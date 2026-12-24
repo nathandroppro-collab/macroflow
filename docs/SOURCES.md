@@ -104,15 +104,30 @@ Un indice de niveau n'est jamais présenté comme un taux : les variations mensu
 |---|---|---|
 | PCE et Core PCE | Import des tableaux gratuits du BEA | https://www.bea.gov/data/personal-consumption-expenditures-price-index |
 | PIB réel annualisé | Import des tableaux gratuits du BEA | https://www.bea.gov/data/gdp/gross-domestic-product |
+| Production industrielle | Téléchargez le fichier XML de la page G.17, puis importez-le ici | https://www.federalreserve.gov/releases/g17/ |
 | Ventes au détail | Import d'un fichier autorisé | https://www.census.gov/retail/index.html |
-| Production industrielle | Import d'un fichier autorisé | https://www.federalreserve.gov/releases/g17/ |
-| Demandes d'allocations chômage | Import d'un fichier autorisé | https://www.dol.gov/ui/data.pdf |
-| Projections et dot plot du FOMC | Publiés en PDF et HTML : consultation par le lien | https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm |
-| Fourchette cible des Fed Funds | Aucun flux chiffré sans clé retenu : consultation par le lien ou import | https://www.federalreserve.gov/monetarypolicy/openmarket.htm |
-| BCE, Banque d'Angleterre, Banque du Japon | Option : import CSV ou ICS de leurs calendriers publics | — |
-| Dollar et autres séries | Import d'un fichier autorisé seulement | — |
 | ISM et PMI | Données sous licence : aucun accès gratuit automatisé | — |
+| Demandes d'allocations chômage | Import d'un fichier autorisé | https://www.dol.gov/ui/data.pdf |
+| Taux effectif des Fed Funds | Téléchargez le fichier XML de la page H.15, puis importez-le ici | https://www.federalreserve.gov/releases/h15/ |
+| Fourchette cible des Fed Funds | Aucun flux chiffré sans clé retenu : consultation par le lien ou import | https://www.federalreserve.gov/monetarypolicy/openmarket.htm |
+| Projections et dot plot du FOMC | Publiés en PDF et HTML : consultation par le lien | https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm |
+| Dollar, indice large de la Fed | Téléchargez le fichier XML de la page H.10, puis importez-le ici | https://www.federalreserve.gov/releases/h10/current/ |
+| BCE, Banque d'Angleterre, Banque du Japon | Option : import CSV ou ICS de leurs calendriers publics | — |
 | Consensus des analystes | Aucune source gratuite vérifiée ; saisie « estimation personnelle » possible | — |
+
+## Fichiers officiels lus par import
+
+La Réserve fédérale met ces fichiers XML zippés à disposition pour un téléchargement manuel, gratuitement et sans compte. MACROFLOW ne les télécharge pas lui-même : vous les récupérez avec votre navigateur (lien « XML » de chaque page), puis vous les importez dans **Conjoncture**. Leur outil « Data Download Program » ferme en 2027 et n'est pas utilisé.
+
+| Série du fichier | Libellé | Unité | Rythme | Page |
+|---|---|---|---|---|
+| `RIFSPFF_N.B` | Taux effectif des Fed Funds | % | quotidien | https://www.federalreserve.gov/releases/h15/ |
+| `RIFSRP_F02_N.B` | Taux d'escompte, crédit primaire | % | quotidien | https://www.federalreserve.gov/releases/h15/ |
+| `IP.B50001.S` | Production industrielle, indice total CVS | indice 2022=100 | mensuel | https://www.federalreserve.gov/releases/g17/ |
+| `IP.GMF.S` | Production manufacturière, indice CVS | indice 2022=100 | mensuel | https://www.federalreserve.gov/releases/g17/ |
+| `CAPUTL.B50001.S` | Taux d'utilisation des capacités CVS | % | mensuel | https://www.federalreserve.gov/releases/g17/ |
+| `JRXWTFB_N.B` | Dollar, indice large nominal | indice janv. 2006=100 | quotidien | https://www.federalreserve.gov/releases/h10/ |
+| `JRXWTFN_N.B` | Dollar, indice des économies avancées | indice janv. 2006=100 | quotidien | https://www.federalreserve.gov/releases/h10/ |
 
 ## Pages de consultation manuelle
 

@@ -21,6 +21,7 @@ Détails, scripts PowerShell et solution manuelle : [docs/INSTALLATION_WINDOWS.m
 | Arrêter | `Ctrl+C` dans la fenêtre, ou `.\MACROFLOW.cmd --stop` |
 | Réinitialiser la démo | `.\MACROFLOW.cmd --reset-demo` |
 | Installer les outils de test | `.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt` |
+| Contrôler l'installation | `.\.venv\Scripts\python.exe scripts\controle.py`, MACROFLOW étant lancé |
 | Exécuter les tests | `.\.venv\Scripts\python.exe -m pytest -n auto` |
 
 Linux et macOS : `./scripts/macroflow.sh`, avec les mêmes options.
@@ -32,7 +33,7 @@ Linux et macOS : `./scripts/macroflow.sh`, avec les mêmes options.
 - **Bot simulé** : observation, assisté ou automatique ; scalping, day trading ou hybride ; risque commun aux trois actifs.
 - **Macro** : calendrier, surprises, réaction des marchés, suspension des entrées, sources publiques BLS, Fed et Trésor.
 - **Replay et laboratoire** : pas à pas, retour arrière exact, comparaison des sorties, coûts, optimisation, test final scellé.
-- **Imports locaux** : CSV, Parquet, ICS, fichier lu en continu.
+- **Imports locaux** : CSV, Parquet, ICS, tableaux du BEA et fichiers XML de la Réserve fédérale, fichier lu en continu.
 
 ## Documentation
 
@@ -43,7 +44,7 @@ Linux et macOS : `./scripts/macroflow.sh`, avec les mêmes options.
 | [Utiliser MACROFLOW à 0 €](docs/GUIDE_0_EURO.md) | Coûts, hors ligne, sources, limites des données gratuites |
 | [Guide des erreurs](docs/ERREURS.md) | Message, cause, solution |
 | [Méthodes de calcul](docs/METHODES.md) | Formules et conventions |
-| [Paramètres](docs/PARAMETRES.md) | 106 réglages, bornes, aide |
+| [Paramètres](docs/PARAMETRES.md) | 117 réglages, bornes, aide |
 | [Sources](docs/SOURCES.md) et [licences](docs/LICENCES.md) | Droits, quotas, composants |
 | [API locale](docs/API.md) | Requêtes, réponses, exemples réels |
 | [Rapport de validation](docs/RAPPORT_VALIDATION.md) | Les 40 assertions et les contrôles supplémentaires |
@@ -88,5 +89,7 @@ npm run build
 | Jeux d'exemple | `python scripts/generer_exemples.py --long` |
 
 ## À savoir
+
+L'onglet **Actions** du dépôt peut vérifier l'archive sur des machines Windows, macOS et Linux neuves. Le lancement est manuel et gratuit pour un dépôt public.
 
 Les réglages initiaux sont des hypothèses de recherche. Aucun résultat sur données fictives n'annonce un gain réel. Ce logiciel n'est pas un conseil en investissement.

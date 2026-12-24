@@ -41,7 +41,7 @@ def synth_history(n=25, seed="demo", end_day=syn.DEMO_DAY, progress=None):
 
 
 def warm_key(doc, n, seed, end_day):
-    return f"{digest(doc, IND)}-{n}-{seed}-{end_day}-v9"
+    return f"{digest(doc, IND)}-{n}-{seed}-{end_day}-v10"
 
 
 def warm_status(doc, n=25, seed="demo", end_day=syn.DEMO_DAY):

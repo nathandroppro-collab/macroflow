@@ -161,6 +161,16 @@ def absorption(bar, D, vol, prev_vols, thr, pctile):
     return 1 if D <= -thr and pos >= 2 / 3 else -1 if D >= thr and pos <= 1 / 3 else 0
 
 
+def exhaustion(rows: dict, k: int, pct: float, min_dom: int, close: int):
+    """(sommet, creux) : l'agresseur se tarit à la rangée extrême, et la barre clôture en deçà. Lecture facultative."""
+    if len(rows) < 4:
+        return False, False
+    top, bot, z = max(rows), min(rows), (0, 0, 0)
+    up = sum(rows.get(top - i * k, z)[0] for i in (1, 2, 3)) / 3
+    dn = sum(rows.get(bot + i * k, z)[1] for i in (1, 2, 3)) / 3
+    return up >= min_dom and rows[top][0] <= pct / 100 * up and close < top, dn >= min_dom and rows[bot][1] <= pct / 100 * dn and close >= bot + k
+
+
 # 5.5 RVOL ---------------------------------------------------------------------------------------
 def rvol(vol, refs, minimum: int = 10):
     """Volume du créneau / moyenne des mêmes créneaux historiques (None = créneau absent)."""

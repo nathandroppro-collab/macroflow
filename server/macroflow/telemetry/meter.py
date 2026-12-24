@@ -32,7 +32,7 @@ class Meter:
         out = {}
         for k, q in list(self.d.items()):
             w = [x for x in list(q) if x[0] > now - window]
-            out[k] = {**quantiles([v for _, v, _ in w]), "total": self.count.get(k, 0), "rate": round(sum(n for *_, n in w) / window, 1)}
+            out[k] = {**quantiles([v for _, v, _ in w]), **({"over_10s": sum(v > 10_000 for _, v, _ in w), "over_20s": sum(v > 20_000 for _, v, _ in w)} if k.startswith("analyse_") else {}), "total": self.count.get(k, 0), "rate": round(sum(n for *_, n in w) / window, 1)}
         return out
 
     def drift_ms(self):

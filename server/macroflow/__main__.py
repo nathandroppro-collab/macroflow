@@ -2,11 +2,12 @@
 import argparse, json, os, socket, sys, threading, time, urllib.request, webbrowser
 
 
-def alive(port):
-    """Vrai si un MACROFLOW répond sur ce port. Le proxy du système est ignoré : l'appel reste sur le poste."""
+def alive(port, me):
+    """Vrai si le MACROFLOW du processus `me` répond sur ce port. Le proxy du système est ignoré : l'appel reste sur le poste."""
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{port}/health", timeout=3) as r:
-            return json.load(r).get("name") == "MACROFLOW"
+            h = json.load(r)
+            return h.get("name") == "MACROFLOW" and h.get("pid", me) == me          # une autre copie peut occuper ce port
     except (OSError, ValueError):
         return False
 
@@ -25,10 +26,10 @@ def free(port):
 def running(pid):
     """Port de l'instance déjà ouverte sur ce dossier de données, sinon None."""
     try:
-        port = int(pid.read_text("utf-8").split()[1])
-    except (OSError, ValueError, IndexError):
+        me, port = map(int, pid.read_text("utf-8").split()[:2])
+    except (OSError, ValueError):
         return None
-    return port if alive(port) else None
+    return port if alive(port, me) else None
 
 
 def main():

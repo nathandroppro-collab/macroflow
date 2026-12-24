@@ -126,8 +126,14 @@ def split_days(days):
     return u[:a], u[a:b], u[b:]
 
 
-def validate(rows: list[dict], *, inst, horizon, doc, origin: dict, features=FEATURES, criteria=CRITERIA, name="base") -> dict:
+def criteria_of(doc: dict) -> dict:
+    """Critères de recherche de l'atelier, figés dans la fiche du modèle avant la lecture du test final."""
+    return CRITERIA | {k: doc["global"].get("model_" + k, v) for k, v in CRITERIA.items()}
+
+
+def validate(rows: list[dict], *, inst, horizon, doc, origin: dict, features=FEATURES, criteria=None, name="base") -> dict:
     """rows : {t, end, day, x, y}. origin : {fictive, aggressor, rights, dataset}. Renvoie la fiche du modèle."""
+    criteria = criteria or criteria_of(doc)
     rows = sorted(rows, key=lambda r: r["t"])
     # Fenêtres non chevauchantes
     keep, last = [], -1

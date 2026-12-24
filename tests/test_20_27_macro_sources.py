@@ -214,7 +214,7 @@ def test_26_quota_429_conditions_et_decodeurs(tmp_path):
     assert MS.curve_metrics(db)["spread_10_2_bp"][-1]["value"] == pytest.approx(66)
     # le BLS répond « 200 » avec un refus de quota dans le corps : ni réussite affichée, ni nouvel appel avant le lendemain
     seen = []
-    q = MS.Fetcher(tmp_path / "q", clock=lambda: clk[0], transport=lambda u, h: seen.append(u) or (200, {}, b'{"status":"REQUEST_NOT_PROCESSED","message":["daily threshold reached"],"Results":{}}'))
+    q = MS.Fetcher(tmp_path / "q", clock=lambda: clk[0], transport=lambda u, h, b=None: seen.append(u) or (200, {}, b'{"status":"REQUEST_NOT_PROCESSED","message":["daily threshold reached"],"Results":{}}'))
     r = [MS.sync(q, db, only=["bls_api"])[0] for _ in range(2)]; z = next(s for s in q.status() if s["id"] == "bls_api")
     assert not r[0]["ok"] and r[0]["message"] == "Quota quotidien du BLS atteint" and "Prochain essai" in r[1]["message"] and len(seen) == 1
     assert z["last_ok"] is None and z["status"] == "HORS LIGNE" and z["next_ok"] > clk[0]

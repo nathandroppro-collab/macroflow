@@ -35,6 +35,8 @@ Les trois nombres se partagent 100 points. Ce sont des **appuis techniques**, pa
 
 La ligne du bas donne le nombre d'indicateurs exploitables, la qualité des données, l'heure de fin de la projection et le statut du GEX. Une analyse n'ouvre, ne modifie et n'annule jamais un ordre.
 
+Pendant le calcul, le bouton devient **Annuler** et montre l'étape et le temps écoulé. Les durées projetées, 5 et 30 minutes au départ, se changent dans l'atelier, famille **Analyse**.
+
 Après l'échéance, l'onglet **Analyse** compare la prévision figée au résultat observé.
 
 ## Le bot de simulation
@@ -49,11 +51,15 @@ Les trois passent par le même contrôle du risque. **Pause** bloque les entrée
 
 Tout se règle dans l'**Atelier de stratégie** : réglage global, exception par actif, valeur effective, aide et formule. Cloner, comparer, exporter et revenir au profil initial y sont possibles. Le panneau **Simuler un incident** provoque une coupure, des messages perdus, un spread élargi, des cotations figées ou un saut de prix.
 
+**Trois listes à ne pas confondre.** *Ordres et journal* sépare les ordres du bot de ses exécutions, chacune avec son identifiant. Les transactions du marché défilent dans l'onglet **Footprint**, avec un filtre de taille.
+
 ## Macro
 
-- **Macro et calendrier** : annonces du jeu, filtres, saisie d'une estimation ou d'une publication, report, annulation.
+- **Macro et calendrier** : annonces du jeu, unité, source, effet sur chaque actif, filtres, saisie d'une estimation ou d'une publication, report, annulation. Pour qu'une annonce secondaire suspende un actif, ajoutez son nom dans l'atelier, **Filtre macro**.
 - **Réaction des marchés** : les trois actifs autour de l'annonce, depuis l'heure officielle ou depuis la réception.
-- **Conjoncture** : séries, taux, résumé, synchronisation gratuite.
+- **Conjoncture** : séries, taux, synchronisation gratuite, et **Établir le résumé** pour préparer la séance.
+
+Fed Funds, production industrielle et dollar s'importent en deux gestes : lien **XML** sur la page H.15, G.17 ou H.10 de la Réserve fédérale, puis **Choisir un fichier**.
 
 Le calendrier d'un replay appartient à son jeu de données. Le calendrier public du jour ne s'y mélange jamais.
 
@@ -65,6 +71,8 @@ Le calendrier d'un replay appartient à son jeu de données. Le calendrier publi
 4. Attachez si besoin un calendrier historique, puis **Rejouer cette séance**.
 
 Chaque ligne refusée est citée avec son motif. `samples/LISEZMOI.md` donne les résultats attendus, recalculables à la main.
+
+La fiche du jeu liste aussi les échéances, leurs jours restants et la décision prise. Le référentiel complet des trois contrats est dans **Sources et latence**, panneau **Contrats suivis**.
 
 **Fichier mis à jour en continu** lit un CSV que votre propre outil complète. L'application reprend au bon endroit après une coupure. Si vos données ont un retard, indiquez-le : la source est alors dite différée.
 
@@ -78,9 +86,11 @@ Chaque ligne refusée est citée avec son motif. `samples/LISEZMOI.md` donne les
 | Coûts et délais | Le résultat résiste-t-il à des frais doublés ou triplés ? |
 | Optimisation limitée, validation glissante | Un réglage tient-il hors de la période où il a été choisi ? |
 
+Chaque étude se limite aux **actifs**, à la **version des réglages** et à la **période** choisis. Les résultats montrent le net cumulé, le drawdown, les gains et pertes moyens, et s'exportent en CSV ou JSON. Avec vos données, la mention « Coûts supposés » reste affichée tant que vous n'avez pas déclaré vos frais et votre marge réels.
+
 L'optimisation choisit sur les données de développement et de validation. Le test final est **scellé** : vous l'ouvrez une seule fois, et cette ouverture est datée. Aucun résultat fictif ne porte de mention « rentable ».
 
-**Préparer les probabilités** entraîne un modèle local. Sur données fictives, le calcul est montré mais le modèle est toujours refusé.
+**Préparer les probabilités** entraîne un modèle local. Les diagrammes de fiabilité comparent probabilité prévue et fréquence observée. Sur données fictives, le calcul est montré mais le modèle est toujours refusé.
 
 ## Sauvegarder et reprendre
 

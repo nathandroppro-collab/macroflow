@@ -197,8 +197,10 @@ class Jobs:
     def models(self, base, origin, insts, horizons, gex=False):
         """Modèle à six indicateurs et, sur demande, modèle enrichi évalué sur exactement les mêmes fenêtres."""
         from ..analysis.model import validate, compare, FEATURES, GEX_FEATURES
+        from ..analysis.scanner import span
+        from ..config import effective
         job = self._new("models", "Préparation des probabilités" + (" avec comparaison GEX" if gex else ""), len(horizons))
-        keep = ("name", "inst", "horizon", "eligible", "reasons", "n", "sessions", "brier", "brier_ref", "logloss", "logloss_ref", "classes", "temperature", "reliability", "test_end", "features", "l2", "software", "gain_floor")
+        keep = ("name", "inst", "horizon", "minutes", "eligible", "reasons", "n", "sessions", "brier", "brier_ref", "logloss", "logloss_ref", "classes", "temperature", "reliability", "test_end", "features", "l2", "software", "gain_floor")
 
         def go():
             fs = {self._pool().submit(_examples, base, h, gex): h for h in horizons}
@@ -211,10 +213,12 @@ class Jobs:
                     if gex:
                         L = [r for r in L if r["g"]]            # échantillon commun aux deux modèles
                     m = validate(L, **kw)
+                    m["minutes"] = span(effective(base["doc"], i), h)
                     self.common.model_put(m)
                     out = [m]
                     if gex:
                         e = validate([{**r, "x": r["x"] + r["g"]} for r in L], name="gex", features=FEATURES + GEX_FEATURES, **kw)
+                        e["minutes"] = m["minutes"]
                         self.common.model_put(e)
                         out.append(e)
                         ok, why = compare(m, e)

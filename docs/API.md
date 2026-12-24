@@ -27,7 +27,9 @@ Paramètres : `mode` (`demo` \| `replay` \| `paper`)
 
 ### /instruments
 
-**GET /instruments** : Référentiel des trois contrats : tick, valeurs du tick et du point, échéance fictive.
+**GET /instruments** : Référentiel des trois contrats dans ce mode : échéance, tick, valeurs, séance, hypothèses de frais, provenance et droits.
+  
+Paramètres : `mode` (`demo` \| `replay` \| `paper`)
 
 ### /scenarios
 
@@ -98,6 +100,18 @@ Paramètres : `mode` (`demo` \| `replay` \| `paper`)
 **GET /orders** : Ordres simulés : statut, prix, quantité restante, exécutions.
   
 Paramètres : `mode` (`demo` \| `replay` \| `paper`)
+
+### /executions
+
+**GET /executions** : Exécutions simulées du bot : identifiant unique, ordre, trade, prix, quantité, frais.
+  
+Paramètres : `mode` (`demo` \| `replay` \| `paper`)
+
+### /tape
+
+**GET /tape** : Transactions de marché reçues, avec leur agresseur. Distinctes des ordres et des exécutions du bot.
+  
+Paramètres : `inst` (`MES` \| `MNQ` \| `MGC`, obligatoire), `mode` (`demo` \| `replay` \| `paper`), `n` (entier, min. 1, max. 1000), `least` (entier, min. 1)
 
 ### /equity
 
@@ -201,6 +215,10 @@ Paramètres : `inst` (`MES` \| `MNQ` \| `MGC`, obligatoire), `horizon` (entier, 
   
 Corps : [BacktestIn](#backtestin)
 
+**GET /backtests/{i}/export** : Étude complète en JSON, ou trades de toutes ses variantes en CSV.
+  
+Paramètres : `i` (texte, obligatoire), `fmt` (`json` \| `csv`)
+
 **GET /backtests/{i}** : Avancement ou résultats d'une étude.
   
 Paramètres : `i` (texte, obligatoire)
@@ -208,6 +226,12 @@ Paramètres : `i` (texte, obligatoire)
 **POST /backtests/{i}/open-test** : Lève le scellé du test final, une seule fois.
   
 Paramètres : `i` (texte, obligatoire)
+
+### /lab
+
+**GET /lab/period** : Séances et actifs disponibles pour une étude : bornes des sélecteurs du laboratoire.
+  
+Paramètres : `source` (texte), `sessions` (entier, min. 5, max. 250)
 
 ### /compare-exits
 
@@ -253,7 +277,7 @@ Corps : [MacroIn](#macroin)
   
 Paramètres : `token` (texte, obligatoire), `dataset` (texte ou nul)
 
-**POST /macro/import-series** : Série au modèle CSV, ou tableau CSV du BEA : aperçu des lignes d'abord, import des lignes choisies ensuite.
+**POST /macro/import-series** : Série au modèle CSV, tableau CSV du BEA ou ZIP de la Réserve fédérale : aperçu des lignes d'abord, import des lignes choisies ensuite.
   
 Paramètres : `token` (texte, obligatoire), `lines` (texte), `theme` (texte)
 
@@ -284,6 +308,8 @@ Paramètres : `eid` (texte, obligatoire), `mode` (`demo` \| `replay` \| `paper`)
 **GET /macro/brief** : Résumé par règles locales, sans IA. Reste hors du moteur de décision.
   
 Paramètres : `mode` (`demo` \| `replay` \| `paper`)
+
+**GET /macro/morning** : Résumé du matin à la demande : annonces publiques du jour, créneaux de suspension, dernières valeurs, révisions, manques. Données réelles seulement.
 
 ### /feeds
 
@@ -327,7 +353,7 @@ Paramètres : `token` (texte, obligatoire), `inst` (`MES` \| `MNQ` \| `MGC`, obl
 
 **GET /exports/{kind}** : Export du journal, des trades, des décisions ou de la configuration.
   
-Paramètres : `kind` (`journal` \| `trades` \| `config` \| `decisions`, obligatoire), `mode` (`demo` \| `replay` \| `paper`), `fmt` (`json` \| `csv`)
+Paramètres : `kind` (`journal` \| `trades` \| `executions` \| `config` \| `decisions`, obligatoire), `mode` (`demo` \| `replay` \| `paper`), `fmt` (`json` \| `csv`)
 
 ### /shutdown
 
@@ -529,10 +555,11 @@ Réponse 200 :
 {
  "name": "MACROFLOW",
  "version": "2.3.0",
+ "pid": 21207,
  "status": "ok",
- "uptime_s": 4,
+ "uptime_s": 6,
  "memory_mb": 313,
- "cpu_s": 4.46,
+ "cpu_s": 6.57,
  "python": "3.12.3",
  "os": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
  "cpu": 4,
@@ -550,7 +577,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-7cd4d0",
+ "run": "demo-demo-f887fe",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -574,7 +601,7 @@ Réponse 200 :
   "policy": "auto",
   "status": "NON DÉMARRÉ"
  },
- "…": "17 autres champs"
+ "…": "18 autres champs"
 }
 ```
 
@@ -586,53 +613,37 @@ Réponse 200 :
 [
  {
   "root": "MES",
-  "venue": "CME",
+  "contract": "MES-DEMO",
+  "provider_id": "SYNTH:MES",
+  "month": "2099-12",
+  "last_trade": "2099-12-18",
+  "first_notice": null,
+  "missing": [],
   "name": "Micro E-mini S&P 500",
-  "tick": 0.25,
-  "decimals": 2,
-  "tick_cents": 125,
-  "point_cents": 500,
-  "unit": "points d'indice",
-  "group": "INDICES_US",
-  "qty_step": 1,
+  "venue": "CME",
   "currency": "USD",
-  "tick_usd": 1.25,
-  "point_usd": 5.0,
-  "contract": {
-   "contract_id": "MES-DEMO",
-   "root": "MES",
-   "month": "2099-12",
-   "last_trade": "2099-12-18",
-   "first_notice": null,
-   "provider_id": "SYNTH:MES",
-   "fictive": true,
-   "meta": {}
-  }
+  "unit": "points d'indice",
+  "qty_unit": "contrat",
+  "qty_step": 1,
+  "tick": 0.25,
+  "…": "20 autres champs"
  },
  {
   "root": "MNQ",
-  "venue": "CME",
+  "contract": "MNQ-DEMO",
+  "provider_id": "SYNTH:MNQ",
+  "month": "2099-12",
+  "last_trade": "2099-12-18",
+  "first_notice": null,
+  "missing": [],
   "name": "Micro E-mini Nasdaq-100",
-  "tick": 0.25,
-  "decimals": 2,
-  "tick_cents": 50,
-  "point_cents": 200,
-  "unit": "points d'indice",
-  "group": "INDICES_US",
-  "qty_step": 1,
+  "venue": "CME",
   "currency": "USD",
-  "tick_usd": 0.5,
-  "point_usd": 2.0,
-  "contract": {
-   "contract_id": "MNQ-DEMO",
-   "root": "MNQ",
-   "month": "2099-12",
-   "last_trade": "2099-12-18",
-   "first_notice": null,
-   "provider_id": "SYNTH:MNQ",
-   "fictive": true,
-   "meta": {}
-  }
+  "unit": "points d'indice",
+  "qty_unit": "contrat",
+  "qty_step": 1,
+  "tick": 0.25,
+  "…": "20 autres champs"
  },
  "… 1 autres"
 ]
@@ -662,11 +673,11 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-3d227cb54a"
+ "id": "A-11ea6cd54d"
 }
 ```
 
-### GET /analyses/A-3d227cb54a
+### GET /analyses/A-11ea6cd54d
 
 Lecture du résultat.
 
@@ -674,7 +685,7 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-3d227cb54a",
+ "id": "A-11ea6cd54d",
  "status": "terminée",
  "stage": 3,
  "stages": [
@@ -682,18 +693,18 @@ Réponse 200 :
   "… 3 autres"
  ],
  "mode": "demo",
- "run": "demo-demo-7cd4d0",
+ "run": "demo-demo-f887fe",
  "t_ref": 1773756000100001,
  "badge": {
   "text": "DÉMO FICTIVE",
   "kind": "demo"
  },
  "fictive": true,
- "config": "2892a54569e4",
- "model_config": "b958a00e9c71",
+ "config": "77d3245ae3ed",
+ "model_config": "1d381b446f3f",
  "score_version": "A4-1",
  "include_gex": false,
- "first_ms": 2.3763,
+ "first_ms": 3.7458,
  "…": "6 autres champs"
 }
 ```
@@ -746,7 +757,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-7cd4d0",
+ "run": "demo-demo-f887fe",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -770,7 +781,7 @@ Réponse 200 :
   "policy": "auto",
   "status": "ACTIF"
  },
- "…": "17 autres champs"
+ "…": "18 autres champs"
 }
 ```
 
@@ -781,7 +792,7 @@ Réponse 200 :
 ```json
 [
  {
-  "order_id": "O:demo-demo-7cd4d0:MES:A:L:1773756120:E",
+  "order_id": "O:demo-demo-f887fe:MES:A:L:1773756120:E",
   "inst": "MES",
   "role": "entry",
   "side": 1,
@@ -793,7 +804,7 @@ Réponse 200 :
   "t_active": 1773756240250000,
   "t_expire": 1773756360000000,
   "trade_id": null,
-  "intent_id": "I:demo-demo-7cd4d0:MES:A:L:1773756120",
+  "intent_id": "I:demo-demo-f887fe:MES:A:L:1773756120",
   "status": "accepté",
   "…": "5 autres champs"
  }
@@ -807,7 +818,7 @@ Réponse 200 :
 ```json
 [
  {
-  "signal_id": "demo-demo-7cd4d0:MES:A:L:1773756120",
+  "signal_id": "demo-demo-f887fe:MES:A:L:1773756120",
   "inst": "MES",
   "strat": "A",
   "side": 1,
@@ -834,7 +845,7 @@ Requête :
 
 ```json
 {
- "token": "678aac176336476cb9d1d9cf0ed1e979.csv",
+ "token": "e178d298458c4f0dbfeb4f19d6689f5a.csv",
  "kind": "trades",
  "mapping": {
   "event_time_utc": "event_time_utc",
@@ -886,9 +897,9 @@ Réponse 200 :
   "signed_pct": 98.65
  },
  "dataset": {
-  "id": "petit-jeu-ab15f5",
+  "id": "petit-jeu-319a76",
   "name": "petit jeu",
-  "created": 1798106182.619,
+  "created": 1798109610.7683,
   "files": {
    "trades": [
     {
@@ -915,7 +926,7 @@ Réponse 200 :
   "signed_by_source": true,
   "sequence_contiguous": false,
   "fictive": true,
-  "provenance": "0ed1e979.csv",
+  "provenance": "d6689f5a.csv",
   "level": "B",
   "capabilities": {
    "MES": {
@@ -1032,9 +1043,18 @@ Réponse 200 :
    "depth": "transactions signées + meilleures cotations",
    "feed": "ok",
    "last": 1773756240021000,
-   "…": "6 autres champs"
+   "…": "8 autres champs"
   },
   "… 2 autres"
+ ],
+ "imports": [
+  {
+   "what": "Données de marché",
+   "source": "petit jeu · Exemple MACROFLOW",
+   "status": "DÉMO",
+   "detail": "niveau B, droits déclarés",
+   "received": 1798109610.7683
+  }
  ],
  "macro": [
   {
@@ -1064,9 +1084,9 @@ Réponse 200 :
  "contacted": [],
  "datasets": [
   {
-   "id": "petit-jeu-ab15f5",
+   "id": "petit-jeu-319a76",
    "name": "petit jeu",
-   "created": 1798106182.619,
+   "created": 1798109610.7683,
    "files": {
     "trades": [
      {

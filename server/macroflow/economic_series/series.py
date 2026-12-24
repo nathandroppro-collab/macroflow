@@ -78,7 +78,7 @@ def curve_metrics(store) -> dict:
 
 # --- Import local ------------------------------------------------------------------------------
 MONTHS = {m: i for i, m in enumerate(("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"), 1)}
-THEMES = ("inflation", "emploi", "activité", "taux nominaux", "taux réels", "dollar", "import")
+THEMES = ("inflation", "emploi", "activité", "Fed", "taux nominaux", "taux réels", "dollar", "import")
 
 
 def _period(s: str) -> str:
@@ -150,3 +150,43 @@ def parse_bea(text: str) -> dict:
     if not out:
         raise ValueError("aucune valeur lisible dans ce tableau")
     return {"title": title, "unit": unit, "lines": out}
+
+
+# Fichiers XML (ZIP) que la Réserve fédérale propose en téléchargement manuel sur les pages H.15, G.17 et H.10.
+# Série du fichier : (libellé, thème, unité, fréquence, corrigée des variations saisonnières, page).
+FED = {
+    "RIFSPFF_N.B": ("Taux effectif des Fed Funds", "Fed", "%", "quotidien", None, "h15"), "RIFSRP_F02_N.B": ("Taux d'escompte, crédit primaire", "Fed", "%", "quotidien", None, "h15"),
+    "IP.B50001.S": ("Production industrielle, indice total CVS", "activité", "indice 2022=100", "mensuel", True, "g17"), "IP.GMF.S": ("Production manufacturière, indice CVS", "activité", "indice 2022=100", "mensuel", True, "g17"),
+    "CAPUTL.B50001.S": ("Taux d'utilisation des capacités CVS", "activité", "%", "mensuel", True, "g17"),
+    "JRXWTFB_N.B": ("Dollar, indice large nominal", "dollar", "indice janv. 2006=100", "quotidien", None, "h10"), "JRXWTFN_N.B": ("Dollar, indice des économies avancées", "dollar", "indice janv. 2006=100", "quotidien", None, "h10")}
+
+
+def parse_fed(path, years: int = 10) -> dict:
+    """Lit le ZIP officiel sans analyseur XML général : aucune entité n'est développée, la taille décompressée est bornée."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            m = [i for i in z.infolist() if re.fullmatch(r"[HG]\d+_data\.xml", i.filename)]
+            if len(m) != 1 or m[0].file_size > 400 << 20:
+                raise ValueError("fichier ZIP non reconnu : attendu FRB_h15_xml.zip, FRB_g17_xml.zip ou FRB_h10_xml.zip")
+            b = z.read(m[0])
+    except zipfile.BadZipFile:
+        raise ValueError("fichier ZIP illisible")
+    name, made = re.search(rb"<message:Name>([^<]{1,120})", b), re.search(rb"<message:Prepared>(\d{4}-\d\d-\d\d)", b)
+    if not name or not made:
+        raise ValueError("en-tête de la Réserve fédérale absent de ce fichier")
+    first, out = int(made[1][:4]) - years, []
+    for sid, (lab, theme, unit, freq, sa, page) in FED.items():
+        m = re.search(rb'<kf:Series [^>]*SERIES_NAME="' + re.escape(sid.encode()) + rb'"[^>]*>(.*?)</kf:Series>', b, re.S)
+        if not m:
+            continue
+        rows = []
+        for x in re.findall(rb"<frb:Obs ([^>]*)/>", m[1]):
+            o = {k.decode(): v.decode() for k, v in re.findall(rb'(\w+)="([^"]*)"', x)}
+            if o.get("OBS_STATUS") == "A" and int(o["TIME_PERIOD"][:4]) > first:                     # ND = valeur absente, jamais remplacée
+                rows.append({"period": o["TIME_PERIOD"][:7] if freq == "mensuel" else o["TIME_PERIOD"], "value": float(o["OBS_VALUE"])})
+        if rows:
+            out.append({"id": "FED_" + sid, "label": lab, "theme": theme, "unit": unit, "rows": rows})
+    if not out:
+        raise ValueError("aucune série connue de MACROFLOW dans ce fichier")
+    return {"title": name[1].decode("utf-8", "replace"), "unit": f"préparé le {made[1].decode()}", "lines": [{"line": n, **x} for n, x in enumerate(out, 1)]}

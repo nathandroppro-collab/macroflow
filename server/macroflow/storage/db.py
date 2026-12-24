@@ -152,6 +152,14 @@ class CommonDB(DB):
         self.q("UPDATE news SET shown=? WHERE shown IS NULL AND rowid IN (SELECT rowid FROM news ORDER BY published DESC LIMIT ?)", time.time(), limit)
         return [dict(zip(("feed", "id", "title", "link", "published", "received", "summary", "shown"), r)) for r in self.q("SELECT feed,id,title,link,published,received,summary,shown FROM news ORDER BY published DESC LIMIT ?", limit)]
 
+    def series_revisions(self, since: float):
+        """Valeurs révisées reçues depuis `since`, avec la valeur qu'elles remplacent."""
+        q = "SELECT b.id,b.label,b.source,b.period,a.value,b.value,b.received FROM series b JOIN series a ON a.id=b.id AND a.period=b.period AND a.version=b.version-1 WHERE b.received>=? ORDER BY b.received DESC,b.period DESC"
+        return [dict(zip(("id", "label", "source", "period", "old", "value", "received"), r)) for r in self.q(q, since)]
+
+    def news_recent(self, since: int):
+        return [dict(zip(("feed", "title", "link", "published"), r)) for r in self.q("SELECT feed,title,link,published FROM news WHERE published>=? ORDER BY published DESC LIMIT 20", since)]
+
     def series_import(self, sid, d):
         self.q("INSERT OR REPLACE INTO series_meta VALUES(?,?,?,?,?)", sid, d["label"], d["theme"], d["unit"], d["source"])
         return self.series_put(sid, d["rows"], d["label"], d["source"])

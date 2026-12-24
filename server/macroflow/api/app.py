@@ -316,7 +316,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     def health():
         """Version, mémoire, processeur consommé, matériel et domaines contactés depuis le démarrage."""
         p = psutil.Process()
-        return {"name": "MACROFLOW", "version": __version__, "status": "ok", "uptime_s": round(time.time() - hub.boot), "memory_mb": round(p.memory_info().rss / 1e6), "cpu_s": round(sum(p.cpu_times()[:2]), 3), "python": platform.python_version(), "os": platform.platform(), "cpu": os.cpu_count(),
+        return {"name": "MACROFLOW", "version": __version__, "pid": os.getpid(), "status": "ok", "uptime_s": round(time.time() - hub.boot), "memory_mb": round(p.memory_info().rss / 1e6), "cpu_s": round(sum(p.cpu_times()[:2]), 3), "python": platform.python_version(), "os": platform.platform(), "cpu": os.cpu_count(),
                 "real_trading": False, "cost_eur": 0, "network_contacted": sorted(hub.fetch.contacted)}
 
     @app.get("/prep")
@@ -325,9 +325,12 @@ def create_app(var: Path | None = None) -> FastAPI:
         return hub.preps[mode] | {"wanted": 25, "minimum": 10}
 
     @app.get("/instruments")
-    def instruments():
-        """Référentiel des trois contrats : tick, valeurs du tick et du point, échéance fictive."""
-        return [{**asdict(SPECS[r]), "tick_usd": SPECS[r].tick_cents / 100, "point_usd": SPECS[r].point_cents / 100, "contract": demo_contract(r).as_dict()} for r in ROOTS]
+    def instruments(mode: Mode = "demo"):
+        """Référentiel des trois contrats dans ce mode : échéance, tick, valeurs, séance, hypothèses de frais, provenance et droits."""
+        rt = hub.rt(mode)
+        ds = hub.data.meta(rt.src["key"]) if rt.src.get("type") == "dataset" else {}
+        src = {"scenario": "Générateur MACROFLOW", "tail": "Fichier local en continu"}.get(rt.src.get("type"), ds.get("source") or "Import local")
+        return rt.reference("données fictives" if rt.fictive else "déclarés par l'utilisateur" if ds.get("rights") else "non confirmés", src)
 
     @app.get("/scenarios")
     def scenarios():
@@ -414,6 +417,19 @@ def create_app(var: Path | None = None) -> FastAPI:
         rt = hub.rt(mode)
         with rt.lock:
             return [o.to_dict() | {"price": None if o.px is None else SPECS[o.inst].price(o.px)} for o in list(rt.eng.broker.orders.values())[-400:]]
+
+    @app.get("/executions")
+    def executions(mode: Mode = "demo"):
+        """Exécutions simulées du bot : identifiant unique, ordre, trade, prix, quantité, frais."""
+        return hub.rt(mode).executions()
+
+    @app.get("/tape")
+    def tape(inst: Inst, mode: Mode = "demo", n: int = Query(120, ge=1, le=1000), least: int = Query(1, ge=1)):
+        """Transactions de marché reçues, avec leur agresseur. Distinctes des ordres et des exécutions du bot."""
+        rt = hub.rt(mode)
+        if inst not in rt.eng.states:
+            raise HTTPException(404, "Actif absent de ce jeu de données")
+        return rt.tape(inst, n, least)
 
     @app.get("/equity")
     def equity(mode: Mode = "demo"):
@@ -565,7 +581,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     def analyses_list(mode: Mode = "demo", limit: int = Query(100, le=500)):
         """Historique des analyses archivées, avec leur résultat une fois l'échéance atteinte."""
         L = hub.dbs[mode].analyses(limit)
-        return [{**{k: a[k] for k in ("id", "t_ref", "created", "badge", "fictive", "config", "include_gex", "total_ms", "run")}, "rows": [{k: r.get(k) for k in ("inst", "horizon", "status", "scores", "dominant", "undecided", "contradictory", "p0", "band", "end_time", "outcome", "probabilities", "gex_status", "gex_reason")} for r in a["rows"]]} for a in L]
+        return [{**{k: a[k] for k in ("id", "t_ref", "created", "badge", "fictive", "config", "include_gex", "total_ms", "run")}, "rows": [{k: r.get(k) for k in ("inst", "horizon", "minutes", "status", "scores", "dominant", "undecided", "contradictory", "p0", "band", "end_time", "outcome", "probabilities", "gex_status", "gex_reason")} for r in a["rows"]]} for a in L]
 
     @app.get("/analyses/export")
     def analyses_export(mode: Mode = "demo", fmt: Literal["json", "csv"] = "json"):
@@ -579,7 +595,7 @@ def create_app(var: Path | None = None) -> FastAPI:
         for a in L:
             for r in a["rows"]:
                 s, p, q, u = r.get("scores") or {}, r.get("parts") or {}, (r.get("probabilities") or {}).get("exact", {}), r.get("outcome") or {}
-                w.writerow([a["id"], iso(a["t_ref"]), a["mode"], a["fictive"], a["config"], a["score_version"], r["inst"], r["contract"], r["horizon"], r["status"], *[s.get(k, "N/D") for k in ("hausse", "baisse", "range")], *[p.get(k, "N/D") for k in ("hausse", "baisse", "range")], r.get("dominant") or "N/D", r.get("undecided"), r.get("contradictory"), r.get("p0"),
+                w.writerow([a["id"], iso(a["t_ref"]), a["mode"], a["fictive"], a["config"], a["score_version"], r["inst"], r["contract"], r.get("minutes", r["horizon"]), r["status"], *[s.get(k, "N/D") for k in ("hausse", "baisse", "range")], *[p.get(k, "N/D") for k in ("hausse", "baisse", "range")], r.get("dominant") or "N/D", r.get("undecided"), r.get("contradictory"), r.get("p0"),
                             (r.get("band") or {}).get("points"), iso(r["end_time"]) if r.get("end_time") else "", *[q.get(k, "N/D") for k in ("hausse", "baisse", "range")], " | ".join(r["arguments"] or r["missing"]), (r.get("macro") or {}).get("blocked"), r["gex_requested"], r["gex_status"], r["gex_used_in_model"], r["gex_reason"], u.get("class") or u.get("reason") or "en attente", u.get("close", "")])
         return PlainTextResponse("\ufeff" + o.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="macroflow-analyses.csv"'})
 
@@ -615,7 +631,7 @@ def create_app(var: Path | None = None) -> FastAPI:
             for r in a["rows"]:
                 if not (r.get("outcome") or {}).get("class") or not r["scores"]:
                     continue
-                k = (r["inst"], r["horizon"])
+                k = (r["inst"], r.get("minutes", r["horizon"]))
                 if r["p0_time"] < seen.get((a["run"], *k), 0):
                     continue
                 seen[(a["run"], *k)] = r["end_time"]
@@ -682,6 +698,34 @@ def create_app(var: Path | None = None) -> FastAPI:
         names = {"single": "Test simple", "exits": "Comparaison des sorties", "macro": "Apport du filtre macro", "ablation": "Apport de chaque filtre", "stress": "Coûts et délais", "neighbors": "Paramètres voisins", "personal": "Seuils par actif ou communs", "intrabar": "Déclenchement intrabougie"}
         return {"id": hub.jobs.backtest(b.plan, base, names[b.plan])}
 
+    @app.get("/lab/period")
+    def lab_period(source: str = "synthetic", sessions: int = Query(12, ge=5, le=250)):
+        """Séances et actifs disponibles pour une étude : bornes des sélecteurs du laboratoire."""
+        if source == "synthetic":
+            days, roots = R.synth_days(R.spec(sessions=sessions)), list(ROOTS)
+        else:
+            p = hub.data.plan(source)
+            days, roots = p["days"], [r for r in ROOTS if r in p["contracts"]]
+        return {"n": len(days), "from": str(days[0]) if days else None, "to": str(days[-1]) if days else None, "days": [str(d) for d in days], "roots": roots}
+
+    @app.get("/backtests/{i}/export")
+    def bt_export(i: str, fmt: Literal["json", "csv"] = "json"):
+        """Étude complète en JSON, ou trades de toutes ses variantes en CSV."""
+        j = hub.jobs.get(i)
+        if not j:
+            raise HTTPException(404, "Tâche inconnue")
+        if j["status"] == "en cours":
+            raise HTTPException(409, "Étude en cours : exportez-la une fois terminée")
+        if fmt == "json":
+            return Response(json.dumps({"application": "MACROFLOW", "version": __version__, "etude": j}, ensure_ascii=False, default=str), media_type="application/json", headers={"Content-Disposition": f'attachment; filename="macroflow-{i}.json"'})
+        o = io.StringIO()
+        w = csv.writer(o, delimiter=";")
+        w.writerow("variante;trade;actif;sens;strategie;gestion;ouverture_utc;cloture_utc;contrats;net_usd;frais_usd;r_net;sortie;donnees_fictives".split(";"))
+        for r in j["results"] if isinstance(j["results"], list) else []:
+            for t in r.get("trades", []) if isinstance(r, dict) else []:
+                w.writerow([r["label"], t["trade_id"], t["inst"], "achat" if t["side"] > 0 else "vente", t["strategy"], t["mode"], iso(t["t_open"]), iso(t["t_close"]) if t["t_close"] else "", t["entry_qty"], t["net"] / 100, t["fees"] / 100, t["r_net"], t["exit_reason"], r["fictive"]])
+        return PlainTextResponse("\ufeff" + o.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="macroflow-{i}.csv"'})
+
     @app.get("/backtests")
     def bt_list():
         """Études en cours et archivées."""
@@ -722,8 +766,8 @@ def create_app(var: Path | None = None) -> FastAPI:
     async def imp_validate(file: UploadFile = File(...)):
         """Reçoit un fichier et renvoie l'aperçu, le type reconnu et l'association proposée des colonnes. Le fichier reste sur le poste."""
         ext = Path(file.filename or "").suffix.lower()
-        if ext not in (".csv", ".txt", ".parquet", ".pq", ".ics"):
-            raise ValueError("Formats acceptés : CSV, Parquet et ICS")
+        if ext not in (".csv", ".txt", ".parquet", ".pq", ".ics", ".zip"):
+            raise ValueError("Formats acceptés : CSV, Parquet et ICS, ou ZIP officiel de la Réserve fédérale pour une série")
         for old in hub.uploads.glob("*"):
             if time.time() - old.stat().st_mtime > 86400:
                 old.unlink(missing_ok=True)
@@ -739,6 +783,8 @@ def create_app(var: Path | None = None) -> FastAPI:
         if ext == ".ics":
             ev = MS.decode_ics((hub.uploads / tok).read_bytes())
             return {"token": tok, "kind": "ics", "count": len(ev), "sample": ev[:12]}
+        if ext == ".zip":
+            return {"token": tok, "kind": "fed", "name": file.filename}
         return {"token": tok, "name": file.filename, **await asyncio.to_thread(FL.preview, hub.uploads / tok)}
 
     def _upload(tok):
@@ -775,7 +821,7 @@ def create_app(var: Path | None = None) -> FastAPI:
         """Séances, échéances choisies et changements d'échéance d'un jeu."""
         p, m = hub.data.plan(d), hub.data.meta(d)
         rp = [w for f in m["files"].get("trades", []) for w in f["report"]["warnings"]]
-        return {"agreement": hub.data.check_sides(d), "macro_events": len({x[1] for x in m.get("macro_messages") or []}), "macro_note": m.get("macro_note", ""), "gex": {r: len(c.options) for r, c in hub.data.gex_chains(d).items()}, "corrected": any("corrig" in w or "annul" in w for w in rp), "contracts": {r: {str(k): v for k, v in m.items()} for r, m in p["contracts"].items()}, "block": p["block"], "rolls": p["rolls"], "days": [str(x) for x in p["days"]]}
+        return {"agreement": hub.data.check_sides(d), "macro_events": len({x[1] for x in m.get("macro_messages") or []}), "macro_note": m.get("macro_note", ""), "gex": {r: len(c.options) for r, c in hub.data.gex_chains(d).items()}, "corrected": any("corrig" in w or "annul" in w for w in rp), "contracts": {r: {str(k): v for k, v in m.items()} for r, m in p["contracts"].items()}, "block": p["block"], "expiries": p["expiries"], "rolls": p["rolls"], "days": [str(x) for x in p["days"]]}
 
     @app.delete("/datasets/{d}")
     def ds_del(d: str):
@@ -811,11 +857,12 @@ def create_app(var: Path | None = None) -> FastAPI:
             ev = [e.as_dict() for e in rt.eng.macro.events.values()]
             stat = {r: rt._macro(r) for r in rt.eng.states}
             cfg = rt.eng.cfg["MES"] if "MES" in rt.eng.cfg else next(iter(rt.eng.cfg.values()))
-            win = {e.event_id: e.window(cfg) for e in rt.eng.macro.events.values()}
+            win = {e.event_id: {r: e.window(c) if r in e.instruments else None for r, c in rt.eng.cfg.items()} for e in rt.eng.macro.events.values()}
         hist = _surprises()
         for e in ev:
-            w = win[e["event_id"]]
-            e["window"] = None if not w else {"start": w[0], "end": w[1], "note": w[2]}
+            f = lambda w: None if not w else {"start": w[0], "end": w[1], "note": w[2]}
+            e["windows"] = {r: f(w) for r, w in win[e["event_id"]].items()}
+            e["window"] = next((w for w in e["windows"].values() if w), None)
             e["standardized"] = standardized([s for t, s in hist.get(e["family"], []) if t < (e["scheduled"] or 0)], e["surprise"]) if e["surprise"] is not None else None
         pub = sorted(hub.common.calendar(), key=lambda e: e["scheduled"])
         return {"now": now, "known": rt.eng.macro_known, "filter": cfg.macro_filter, "status": stat, "events": sorted(ev, key=lambda e: e["scheduled"] or 0), "public": pub, "links": MS.LINKS}
@@ -866,17 +913,23 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.post("/macro/import-series")
     def macro_import_series(token: str, lines: str = "", theme: str = "import"):
-        """Série au modèle CSV, ou tableau CSV du BEA : aperçu des lignes d'abord, import des lignes choisies ensuite."""
-        from ..economic_series.series import parse_series_csv, parse_bea, THEMES
+        """Série au modèle CSV, tableau CSV du BEA ou ZIP de la Réserve fédérale : aperçu des lignes d'abord, import des lignes choisies ensuite."""
+        from ..economic_series.series import parse_series_csv, parse_bea, parse_fed, THEMES
         p = _upload(token)
+        want = {int(x) for x in lines.split(",") if x.strip().isdigit()}
+        show = lambda t, kind: {"ok": True, "kind": kind, "title": t["title"], "unit": t["unit"], "lines": [{"line": x["line"], "label": x["label"], "unit": x.get("unit"), "theme": x.get("theme"), "n": len(x["rows"]), "last": x["rows"][-1]} for x in t["lines"]]}
+        if p.suffix == ".zip":
+            t = parse_fed(p)
+            if not want:
+                return show(t, "fed")
+            return {"ok": True, "kind": "fed", "errors": [], "imported": {x["id"]: hub.common.series_import(x["id"], {**x, "source": "Réserve fédérale, " + t["title"][:60]}) for x in t["lines"] if x["line"] in want}}
         cols, rows = FL.read_rows(p)
         if "series_id" in cols:
             S, err = parse_series_csv(rows)
             return {"ok": bool(S), "kind": "csv", "imported": {k: hub.common.series_import(k, v) for k, v in S.items()}, "errors": err}
         t = parse_bea(p.read_text("utf-8-sig", "replace"))
-        want = {int(x) for x in lines.split(",") if x.strip().isdigit()}
         if not want:
-            return {"ok": True, "kind": "bea", "title": t["title"], "unit": t["unit"], "lines": [{"line": x["line"], "label": x["label"], "n": len(x["rows"]), "last": x["rows"][-1]} for x in t["lines"]]}
+            return show(t, "bea")
         import hashlib
         h = hashlib.sha256(t["title"].encode()).hexdigest()[:6]
         done = {f"BEA_{h}_{x['line']}": hub.common.series_import(f"BEA_{h}_{x['line']}", {"label": f"{x['label']} ({t['title'][:60]})", "theme": theme if theme in THEMES else "import", "unit": t["unit"], "source": "BEA, fichier importé", "rows": x["rows"]}) for x in t["lines"] if x["line"] in want}
@@ -890,10 +943,15 @@ def create_app(var: Path | None = None) -> FastAPI:
     @app.get("/macro/series")
     def macro_series(ids: str = "", how: Literal["niveau", "mensuel", "annuel", "variation"] = "niveau"):
         """Séries économiques reçues ou importées, niveau ou variation, et séries indisponibles."""
+        from ..economic_series.series import FED
         L = hub.common.series_list()
         meta = {k: {"label": v[0], "theme": v[1], "unit": v[2], "freq": v[3], "sa": v[4], "source": "BLS", "link": f"https://data.bls.gov/timeseries/{k}"} for k, v in MS.SERIES.items()}
         meta |= {k: {"label": v[0], "theme": v[1], "unit": "%", "freq": "quotidien", "sa": None, "source": "Trésor US", "link": "https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics"} for k, v in MS.TREASURY.items()}
         meta |= hub.common.series_meta()
+        for k, (_, _, _, freq, sa, page) in FED.items():
+            if "FED_" + k in meta:
+                meta["FED_" + k] |= {"freq": freq, "sa": sa, "link": f"https://www.federalreserve.gov/releases/{page}/"}
+        have = {x["id"] for x in L}
         stale = {k: x["stale"] for k, x in zip([y["id"] for y in hub.fetch.status()], hub.fetch.status())}
         old = {"BLS": stale["bls_api"], "Trésor US": stale["ust_nominal"]}
         out = {}
@@ -902,9 +960,9 @@ def create_app(var: Path | None = None) -> FastAPI:
                 out[i] = MS.curve_metrics(hub.common)["spread_10_2_bp" if i == "SPREAD_10_2" else "breakeven_10"]
             else:
                 rows = hub.common.series_get(i)
-                out[i] = MS.transform(rows, how) if i in MS.SERIES else rows
-        return {"available": [{**x, **meta.get(x["id"], {"theme": "import", "unit": "", "freq": "", "sa": None}), "stale": old.get(x["source"], False)} for x in L], "derived": [{"id": "SPREAD_10_2", "label": "Écart 10 ans moins 2 ans", "unit": "points de base", "theme": "taux nominaux"}, {"id": "BREAKEVEN_10", "label": "Compensation d'inflation 10 ans (approchée)", "unit": "%", "theme": "taux réels"}],
-                "expected": [{"id": k, **v} for k, v in meta.items() if k not in {x["id"] for x in L}], "unavailable": [dict(zip(("label", "theme", "how", "link"), u)) for u in MS.UNAVAILABLE], "data": out}
+                out[i] = MS.transform(rows, how) if rows and all(len(r["period"]) == 7 for r in rows) else rows
+        return {"available": [{**x, **meta.get(x["id"], {"theme": "import", "unit": "", "freq": "", "sa": None}), "stale": old.get(x["source"], False), "monthly": len(x["last"]) == 7} for x in L], "derived": [{"id": "SPREAD_10_2", "label": "Écart 10 ans moins 2 ans", "unit": "points de base", "theme": "taux nominaux"}, {"id": "BREAKEVEN_10", "label": "Compensation d'inflation 10 ans (approchée)", "unit": "%", "theme": "taux réels"}],
+                "expected": [{"id": k, **v} for k, v in meta.items() if k not in {x["id"] for x in L}], "unavailable": [dict(zip(("label", "theme", "how", "link"), u)) for u in MS.UNAVAILABLE if u[4] not in have], "data": out}
 
     @app.post("/macro/sync")
     def macro_sync(auto_min: int | None = None, run: bool = True):
@@ -979,6 +1037,13 @@ def create_app(var: Path | None = None) -> FastAPI:
             L.append({"t": None, "text": f"Écart US 10 ans moins 2 ans : {x['value']:g} points de base au {x['period']} (donnée quotidienne).", "source": "Trésor US"})
         return {"generated": now, "badge": rt.badge(), "lines": L or [{"t": None, "text": "Aucune information vérifiée disponible.", "source": ""}]}
 
+    @app.get("/macro/morning")
+    def macro_morning():
+        """Résumé du matin à la demande : annonces publiques du jour, créneaux de suspension, dernières valeurs, révisions, manques. Données réelles seulement."""
+        from ..macro_calendar.morning import morning
+        doc = hub.common.config()["doc"]
+        return morning(hub.common, {r: effective(doc, r) for r in ROOTS}, int(time.time() * 1e6))
+
     # --- Sources et latence ---------------------------------------------------------------------
     @app.get("/feeds/status")
     def feeds():
@@ -988,9 +1053,24 @@ def create_app(var: Path | None = None) -> FastAPI:
             for i, st in rt.eng.states.items():
                 rows.append({"mode": m, "inst": i, "contract": st.contract_id, "provider": "Générateur MACROFLOW" if rt.src.get("type") == "scenario" else "Import local" if rt.src.get("type") == "dataset" else "Fichier local en continu", "status": "DÉMO" if rt.fictive else "HISTORIQUE" if rt.src.get("type") == "dataset" else "DIFFÉRÉ" if rt.src.get("delay_s") else "NON VÉRIFIÉ",
                              "depth": "transactions signées + meilleures cotations" if st.signed else "bougies OHLCV", "feed": st.status, "last": max(x for x in (st.last_recv, st.q_recv, 0) if x is not None) or None, "now": rt.eng.now, "queue": 0 if rt.tail else None, "delay": 0 if rt.fictive else rt.src.get("delay_s"), "issues": st.issues,
-                             "message": "réception confirmée" if st.last_recv else "connecté sans message vérifié", "authorization": "données fictives" if rt.fictive else "déclarée par l'utilisateur"})
-        return {"market": rows, "macro": hub.fetch.status(), "contact": hub.fetch.contact, "sync": hub.sync, "allowed_domains": sorted(MS.ALLOWED), "contacted": sorted(hub.fetch.contacted), "datasets": hub.data.list(),
+                             "message": "réception confirmée" if st.last_recv else "connecté sans message vérifié", "authorization": "données fictives" if rt.fictive else "droits déclarés" if rt.src.get("type") == "dataset" and hub.data.meta(rt.src["key"]).get("rights") else "non confirmée",
+                             "catchup": "sans objet" if not rt.tail else "à jour" if rt.tail.backlog == 0 else f"{rt.tail.backlog} octets à lire", "lost": st.issues.get("trou de séquence", 0) + st.issues.get("séquence hors ordre", 0)})
+        return {"market": rows, "imports": _imports(), "macro": hub.fetch.status(), "contact": hub.fetch.contact, "sync": hub.sync, "allowed_domains": sorted(MS.ALLOWED), "contacted": sorted(hub.fetch.contacted), "datasets": hub.data.list(),
                 "real_time": "Aucune source gratuite, officielle et autorisée de transactions CME ou COMEX en temps réel n'a été identifiée. Aucune n'est donc activée."}
+
+    def _imports():
+        """Ce que l'utilisateur a importé : jeux de marché, séries, calendriers. Jamais présenté comme un flux."""
+        meta, G = hub.common.series_meta(), {}
+        for x in hub.common.series_list():
+            if x["id"] in meta:
+                g = G.setdefault(("Série économique", meta[x["id"]]["source"]), [0, 0, ""])
+                g[0] += 1; g[1] = max(g[1], x["received"]); g[2] = max(g[2], x["last"])
+        for e in hub.common.calendar():
+            if e["source"] != "BLS":
+                g = G.setdefault(("Calendrier", e["source"]), [0, 0, ""])
+                g[0] += 1; g[1] = max(g[1], e["received"]); g[2] = max(g[2], iso(e["scheduled"])[:10])
+        out = [{"what": k, "source": s, "status": "IMPORT", "detail": f"{n} {'série' if k[0] == 'S' else 'événement'}{'s' if n > 1 else ''}, dernière date {last}", "received": at_} for (k, s), (n, at_, last) in G.items()]
+        return out + [{"what": "Données de marché", "source": f"{d['name']} · {d.get('source') or 'source non précisée'}", "status": "DÉMO" if d.get("fictive") else "HISTORIQUE", "detail": f"niveau {d['level']}, droits {'déclarés' if d.get('rights') else 'non confirmés'}", "received": d.get("created")} for d in hub.data.list()]
 
     @app.get("/latency")
     def latency():
@@ -1078,12 +1158,12 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     # --- Exports --------------------------------------------------------------------------------
     @app.get("/exports/{kind}")
-    def exports(kind: Literal["journal", "trades", "config", "decisions"], mode: Mode = "demo", fmt: Literal["json", "csv"] = "json"):
+    def exports(kind: Literal["journal", "trades", "executions", "config", "decisions"], mode: Mode = "demo", fmt: Literal["json", "csv"] = "json"):
         """Export du journal, des trades, des décisions ou de la configuration."""
         rt = hub.rt(mode)
         head = {"application": "MACROFLOW", "version": __version__, "mode": mode, "donnees_fictives": rt.fictive, "source": rt.badge()["text"], "run": rt.run, "configuration": rt.eng.version, "exporte_le": datetime.now().astimezone().isoformat(timespec="seconds")}
         with rt.lock:
-            data = hub.common.config()["doc"] if kind == "config" else trades(mode) if kind == "trades" else rt.eng.decisions if kind == "decisions" else list(rt.eng.journal)
+            data = hub.common.config()["doc"] if kind == "config" else trades(mode) if kind == "trades" else rt.executions() if kind == "executions" else rt.eng.decisions if kind == "decisions" else list(rt.eng.journal)
         name = f"macroflow-{kind}-{mode}"
         if fmt == "json" or kind in ("config", "decisions"):
             return Response(json.dumps(data if kind == "config" else {**head, "donnees": data}, ensure_ascii=False, indent=1, default=str), media_type="application/json", headers={"Content-Disposition": f'attachment; filename="{name}.json"'})
@@ -1094,6 +1174,10 @@ def create_app(var: Path | None = None) -> FastAPI:
             w.writerow("trade;actif;sens;strategie;gestion;ouverture_utc;cloture_utc;quantite;prix_moyen;stop_initial;prix_sortie_moyen;brut_usd;frais_usd;net_usd;r_net;risque_usd;mae_points;mfe_points;motif_entree;motif_sortie;commentaire;configuration;donnees_fictives".split(";"))
             for t in data:
                 w.writerow([t["trade_id"], t["inst"], "achat" if t["side"] > 0 else "vente", t["strategy"], t["mode"], E(t["t_open"]), E(t["t_close"]), t["entry_qty"], t["avg_price"], t["stop0_price"], t["exit_price"], t["gross"] / 100, t["fees"] / 100, t["net"] / 100, round(t["r_net"], 3) if t["r_net"] is not None else "", round(t["risk_cents"] / 100, 2), t["mae_points"], t["mfe_points"], t["entry_reason"], t["exit_reason"], _safe(t["comment"]), t["config"], rt.fictive])
+        elif kind == "executions":
+            w.writerow("execution;ordre;trade;heure_utc;actif;role;sens;prix;quantite;frais_usd;donnees_fictives".split(";"))
+            for x in data:
+                w.writerow([x["exec_id"], x["order_id"], x["trade_id"], E(x["t"]), x["inst"], x["role"], "achat" if x["side"] > 0 else "vente", x["price"], x["qty"], x["fee"] / 100, x["fictive"]])
         else:
             w.writerow(["n", "heure_utc", "type", "actif", "message", "donnees"])
             for j in data:

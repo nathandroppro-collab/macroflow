@@ -42,7 +42,7 @@ def parametres():
 
 def sources():
     from macroflow.macro_releases.sources import REGISTRY, UNAVAILABLE, LINKS, ALLOWED
-    from macroflow.economic_series.series import SERIES, TREASURY
+    from macroflow.economic_series.series import SERIES, TREASURY, FED
     L = ["# Inventaire des sources gratuites", "", HEAD, "Aucune source ne demande de compte, de clé ou de moyen de paiement. Aucune n'est contactée sans votre action : bouton « Synchroniser les sources gratuites », « Tester » ou rafraîchissement automatique que vous activez.", "",
          f"Domaines autorisés dans le code, et aucun autre : {', '.join(f'`{d}`' for d in sorted(ALLOWED))}.", "", "## Sources interrogeables", ""]
     for r in REGISTRY:
@@ -51,7 +51,8 @@ def sources():
     L += ["## Séries récupérées", "", "| Série | Libellé | Thème | Unité publiée | Rythme | Corrigée des variations saisonnières |", "|---|---|---|---|---|---|"]
     L += [f"| `{k}` | {v[0]} | {v[1]} | {v[2]} | {v[3]} | {'oui' if v[4] else 'non'} |" for k, v in SERIES.items()] + [f"| `{k}` | {v[0]} | {v[1]} | % | quotidien | sans objet |" for k, v in TREASURY.items()]
     L += ["", "Un indice de niveau n'est jamais présenté comme un taux : les variations mensuelle et annuelle sont calculées à la demande et étiquetées. Grandeurs dérivées : écart 10 ans moins 2 ans en points de base, compensation d'inflation approchée (10 ans nominal moins 10 ans réel, à même date).", "",
-          "## Séries sans accès automatique gratuit", "", "| Série | Solution prévue | Lien |", "|---|---|---|"] + [f"| {a} | {c} | {d or '—'} |" for a, _, c, d in UNAVAILABLE]
+          "## Séries sans accès automatique gratuit", "", "| Série | Solution prévue | Lien |", "|---|---|---|"] + [f"| {a} | {c} | {d or '—'} |" for a, _, c, d, _ in UNAVAILABLE]
+    L += ["", "## Fichiers officiels lus par import", "", "La Réserve fédérale met ces fichiers XML zippés à disposition pour un téléchargement manuel, gratuitement et sans compte. MACROFLOW ne les télécharge pas lui-même : vous les récupérez avec votre navigateur (lien « XML » de chaque page), puis vous les importez dans **Conjoncture**. Leur outil « Data Download Program » ferme en 2027 et n'est pas utilisé.", "", "| Série du fichier | Libellé | Unité | Rythme | Page |", "|---|---|---|---|---|"] + [f"| `{k}` | {v[0]} | {v[2]} | {v[3]} | https://www.federalreserve.gov/releases/{v[5]}/ |" for k, v in FED.items()]
     L += ["", "## Pages de consultation manuelle", ""] + [f"- {a} : {b}" for a, b in LINKS]
     L += ["", "## Données de marché", "", "Aucune interface officielle, durablement gratuite et autorisée de transactions CME ou COMEX en temps réel n'a été identifiée. Aucune n'est donc branchée. Les cotations différées du CME restent une page à consulter soi-même : MACROFLOW n'en extrait rien.", "",
           "Les trois actifs restent complets avec les données synthétiques, vos fichiers importés et le replay.", ""]

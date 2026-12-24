@@ -34,11 +34,12 @@ export function Footprint({ data, sel }: { data: Any; sel: (x: Any) => void }) {
         g.font = `${ib === 2 || is === 2 ? 600 : 400} ${Math.min(12, rh - 3)}px ${FONT}`; g.fillStyle = is ? "#FFB3AA" : C.text; g.textAlign = "right"; g.fillText(String(s), m - 6, y + rh / 2 + 0.5); g.textAlign = "left"; g.fillStyle = ib ? "#8FF0DC" : C.text; g.fillText(String(a), m + 7, y + rh / 2 + 0.5);
         if (u && rh > 15) { g.fillStyle = C.dim; g.font = `9px ${FONT}`; g.textAlign = "center"; }
       }
+      if (b.ex?.[0] || b.ex?.[1]) { g.fillStyle = C.amber; g.font = `12px ${FONT}`; g.textAlign = "center"; if (b.ex[0]) g.fillText("▽", m, Y(b.rows[0][0]) - 7); if (b.ex[1]) g.fillText("△", m, Y(b.rows[b.rows.length - 1][0]) + rh + 8); }
       g.strokeStyle = up ? C.up : C.dn; g.lineWidth = 2; g.beginPath(); g.moveTo(m + 0.5, Y(b.h) + rh / 2 - ((b.h % step) / step) * 0); g.lineTo(m + 0.5, Y(b.l) + rh / 2); g.stroke(); g.lineWidth = 1;
     });
     g.restore();
     g.fillStyle = C.panel; g.fillRect(0, 0, w, HD); g.fillRect(0, h - FT, w, FT); g.strokeStyle = C.line; g.beginPath(); g.moveTo(0, h - FT + 0.5); g.lineTo(w, h - FT + 0.5); g.moveTo(w - AX + 0.5, 0); g.lineTo(w - AX + 0.5, h); g.stroke();
-    S.forEach((b: Any, i: number) => { const m = i * cw + cw / 2; g.textAlign = "center"; g.font = `11px ${FONT}`; g.fillStyle = b.live ? C.amber : C.mute; g.fillText(`${ny(b.t)}${b.live ? " en cours" : ""}${b.abc ? " ● abs. conf." : b.ab ? " ○ abs. poss." : ""}`, m, HD / 2); g.fillStyle = b.delta >= 0 ? C.up : C.dn; g.font = `600 12px ${FONT}`; g.fillText(`Δ ${sgn(b.delta, 0)}`, m, h - FT + 12); g.fillStyle = C.mute; g.font = `11px ${FONT}`; g.fillText(`Vol ${big(b.v)}${b.unk ? ` · ? ${b.unk}` : ""}`, m, h - FT + 28); });
+    S.forEach((b: Any, i: number) => { const m = i * cw + cw / 2; g.textAlign = "center"; g.font = `11px ${FONT}`; g.fillStyle = b.live ? C.amber : C.mute; g.fillText(`${ny(b.t)}${b.live ? " en cours" : ""}${b.abc ? " ● abs. conf." : b.ab ? " ○ abs. poss." : ""}${b.ex?.[0] ? " ▽" : ""}${b.ex?.[1] ? " △" : ""}`, m, HD / 2); g.fillStyle = b.delta >= 0 ? C.up : C.dn; g.font = `600 12px ${FONT}`; g.fillText(`Δ ${sgn(b.delta, 0)}`, m, h - FT + 12); g.fillStyle = C.mute; g.font = `11px ${FONT}`; g.fillText(`Vol ${big(b.v)}${b.unk ? ` · ? ${b.unk}` : ""}`, m, h - FT + 28); });
   }, [data, panY]);
   const pick = (e: React.PointerEvent) => {
     if (drag.current != null) { setPanY((p) => p + e.movementY); return; }
