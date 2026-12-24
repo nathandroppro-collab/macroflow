@@ -7,7 +7,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/ja
 // Mêmes restrictions que l'hébergement de la page : aucun appel vers un autre site.
 const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob:; worker-src 'self' blob:; img-src 'self' data: blob:; font-src 'self' data:";
 const LIBRES = new Set(["run", "id", "created", "at", "analysis_id", "seconds", "cache", "first_ms", "total_ms", "elapsed_ms", "ms", "received", "started"]);
-const neutre = (x) => Array.isArray(x) ? x.map(neutre) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => !LIBRES.has(k)).map(([k, v]) => [k, neutre(v)])) : typeof x === "string" ? x.replace(/\b(demo-demo|essai|IMP)-[0-9a-f]{6}\b/g, "$1") : x;
+const neutre = (x) => Array.isArray(x) ? x.map(neutre) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => !LIBRES.has(k)).map(([k, v]) => [k, neutre(v)])) : typeof x === "string" ? x.replace(/\b(demo-demo|essai|ninja|IMP)-[0-9a-f]{6}\b/g, "$1") : x;
 
 /** Premier écart entre deux réponses. Les nombres peuvent différer d'un milliardième : exp et log n'arrondissent pas pareil sur tous les processeurs. */
 function ecart(a, b, ou = "") {
@@ -33,6 +33,8 @@ async function suite({ base, fichiers }) {
     ds = r.dataset.id; out["import " + kind] = [r.report.rows, r.report.valid, r.report.errors, r.dataset.level];
   }
   out.seances = await J(`/datasets/${ds}/plan`);
+  const g = new FormData(); g.append("file", new File([fichiers["MES 06-26.Last.txt"]], "MES 06-26.Last.txt")); const v = await (await fetch(base + "/imports/validate", { method: "POST", body: g })).json(), corps = { token: v.token, name: "Ninja", kind: v.kind, mapping: v.mapping, rights: true, source: "exemple", signed_by_source: false, contracts: { "MES 06-26": { month: "2026-06", last_trade: v.contracts["MES 06-26"].last_trade } }, calendar: { name: "règles", rules: true } };
+  const non = await J("/imports", { ...corps, timezone: "UTC" }), oui = await J("/imports", { ...corps, timezone: non.timezone.suggestion }); out.ninja = [v.format, v.contracts, non, oui.report, oui.dataset.level, oui.dataset.capabilities, await J(`/datasets/${oui.dataset.id}/plan`)];
   const e = await suivre("/backtests/" + (await J("/backtests", { plan: "exits", sessions: 5 })).id); out.etude = [e.status, e.error, e.done, e.results.map((r) => [r.label, r.metrics, r.trades])];
   return out;
 }
@@ -49,13 +51,13 @@ async function suite({ base, fichiers }) {
   const exporter = async (nom) => { const [d] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: nom, exact: true }).first().click()]); return d.suggestedFilename(); };
   await p.getByRole("button", { name: "Ordres et journal" }).click(); assert.match(await exporter("CSV"), /^macroflow.*\.csv$/); ok("export enregistré par le navigateur");
   for (let i = 0; ; i++) { if (await fetch(SERVEUR + "/health").then((r) => r.ok, () => false)) break; assert.ok(i < 120, "serveur installé injoignable"); await new Promise((r) => setTimeout(r, 500)); }
-  const fichiers = Object.fromEntries(["transactions.csv", "cotations.csv"].map((f) => [f, fs.readFileSync(path.join(__dirname, "../../samples/petit", f), "utf8")]));
+  const fichiers = Object.fromEntries(["petit/transactions.csv", "petit/cotations.csv", "plateformes/MES 06-26.Last.txt"].map((f) => [path.basename(f), fs.readFileSync(path.join(__dirname, "../../samples", f), "utf8")]));
   await p.evaluate(async () => { await fetch("/replay", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "demo", action: "reset" }) }); });
   await fetch(SERVEUR + "/replay", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "demo", action: "reset" }) });
   const [ici, la] = (await Promise.all([p.evaluate(suite, { base: "", fichiers }), suite({ base: SERVEUR, fichiers })])).map(neutre);
   assert.deepEqual(Object.keys(ici), Object.keys(la)); for (const k of Object.keys(la)) assert.equal(ecart(ici[k], la[k], k), null); ok(`${Object.keys(la).length} réponses identiques à celles du serveur installé`);
   await p.waitForTimeout(5000); await p.reload(); await p.waitForFunction(() => window.mesures, null, { timeout: 120000 }); const n = await p.evaluate(async () => [window.mesures, (await (await fetch("/datasets")).json()).length, (await (await fetch("/executions?mode=demo")).json()).length]);
-  assert.ok(n[0].reprise && n[0].cache && n[1] === 1 && n[2] === la["/executions"].length); ok(`actualisation : état, bot et import retrouvés en ${(n[0].total_ms / 1000).toFixed(1)} s`);
+  assert.ok(n[0].reprise && n[0].cache && n[1] === 2 && n[2] === la["/executions"].length); ok(`actualisation : état, bot et import retrouvés en ${(n[0].total_ms / 1000).toFixed(1)} s`);
   assert.deepEqual(err, []); assert.deepEqual(dehors, []); ok("aucune erreur, aucun appel vers un autre site");
   await b.close(); srv.close();
 })().catch((e) => { console.error(String(e.stack || e).slice(0, 3000)); process.exit(1); });
