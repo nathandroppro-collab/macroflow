@@ -47,7 +47,6 @@ Caractéristiques des contrats : MES, MNQ et MGC (10 onces, 0,10 = 1 USD) retrou
 ## Non essayé
 
 - Un PC personnel sous Windows 10 ou 11. La vérification a porté sur une vraie machine Windows Server 2025, qui partage la version de Windows 11 24H2. Voir [INSTALLATION_WINDOWS.md](INSTALLATION_WINDOWS.md).
-- macOS : archive, démarrage et contrôle réussis, 120 tests sur 121 lors d'un premier essai. L'échec venait d'une attente trop courte dans un test, corrigée depuis ; la nouvelle exécution attend une machine Mac libre.
 - De vraies transactions MES, MNQ ou MGC : aucune source gratuite autorisée n'était disponible. Les imports ont été testés avec des fichiers fictifs au format demandé.
 - Une vraie chaîne d'options.
 - Le mode probabilités sur données réelles. Les calculs ont été testés sur des données artificielles isolées.
