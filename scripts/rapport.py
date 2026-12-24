@@ -68,16 +68,20 @@ def main():
     E = json.loads(HIST.read_text("utf-8")) if HIST.exists() else []
     E = [e for e in E if e["ou"] != label] + [{"ou": label, "date": time.strftime("%d/%m/%Y %H:%M"), "python": platform.python_version() if not o.junit else o.python, "reussis": n("réussi"), "echecs": n("échec"), "non_executes": n("non exécuté"), "secondes": round(sec), "externe": bool(o.junit), "motifs": sorted({r[3] for r in R.values() if r[2] == "non exécuté"}), "tests": {k: v[2] for k, v in R.items()}}]
     HIST.write_text(json.dumps(E, ensure_ascii=False, indent=1) + "\n", "utf-8")
-    if o.junit:
-        return print(f"{label} : {n('réussi')} réussis, {n('échec')} échecs, {n('non exécuté')} non exécutés. Relancez sans --junit pour réécrire le rapport.")
+    runs = lambda: ["| Système | Date | Python | Réussis | Échecs | Non exécutés |", "|---|---|---|---|---|---|"] + [f"| {e['ou']} | {e['date']} | {e['python']} | {e['reussis']} | {e['echecs']} | {e['non_executes']} |" for e in E] + [""] + [f"Non exécutés, {e['ou']} : {m.rstrip('.')}." for e in E for m in e.get("motifs", [])]
+    if o.junit:                                       # seule la liste des exécutions change ; le détail reste celui de la dernière exécution complète
+        f = DOCS / "RAPPORT_VALIDATION.md"
+        if f.exists():
+            a_, b_ = f.read_text("utf-8").split("## Exécutions\n", 1)
+            f.write_text(a_ + "## Exécutions\n\n" + "\n".join(runs()) + "\n## Les 40" + b_.split("## Les 40", 1)[1], "utf-8")
+        return print(f"{label} : {n('réussi')} réussis, {n('échec')} échecs, {n('non exécuté')} non exécutés. Ajouté au rapport.")
     D = docs_of()
     num = lambda k: int(k[5:7]) if k[5:7].isdigit() and k[7:8] == "_" else None
     mark = {"réussi": "réussi", "échec": "**ÉCHEC**", "non exécuté": "non exécuté"}
     dur = lambda x: f"{x:.1f}".replace(".", ",")
     L = ["# Rapport de validation", "", "> Écrit par `python scripts/rapport.py` à partir d'une exécution réelle. Un échec ou un test non exécuté y figure tel quel.", "", f"MACROFLOW, {time.strftime('%d/%m/%Y %H:%M')}. {os.cpu_count()} cœurs, {platform.machine()}, {label}, Python {platform.python_version()}. Durée : {round(sec)} s.", "",
-         f"**{n('réussi')} tests réussis, {n('échec')} en échec, {n('non exécuté')} non exécutés.**", "", "## Exécutions", "", "| Système | Date | Python | Réussis | Échecs | Non exécutés |", "|---|---|---|---|---|---|"]
-    L += [f"| {e['ou']} | {e['date']} | {e['python']} | {e['reussis']} | {e['echecs']} | {e['non_executes']} |" for e in E]
-    L += [""] + [f"Non exécutés, {e['ou']} : {m.rstrip('.')}." for e in E for m in e.get("motifs", [])] + ["", "## Les 40 assertions obligatoires", "", "| N° | Ce qui est vérifié | Test | Durée s | Résultat |", "|---|---|---|---|---|"]
+         f"**{n('réussi')} tests réussis, {n('échec')} en échec, {n('non exécuté')} non exécutés.**", "", "## Exécutions", ""]
+    L += runs() + ["", "## Les 40 assertions obligatoires", "", "| N° | Ce qui est vérifié | Test | Durée s | Résultat |", "|---|---|---|---|---|"]
     ok40 = 0
     for i, txt in ASSERTIONS.items():
         T = [k for k in R if num(k) == i]

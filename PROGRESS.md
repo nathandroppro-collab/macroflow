@@ -38,9 +38,10 @@ Dernière mise à jour : 24 décembre 2026. Pour reprendre, dites « Continue MA
 | 11, 11 A | Backtest, sélecteurs d'actifs, de version et de période, drawdown tracé, stress, ablation, validation glissante, test scellé, apport macro avec retards | ✅ | `test_60`, `test_laboratoire_bornes_drawdown_export`, `test_publication_et_reception_en_retard`, sur données fictives |
 | 12 | Modules, API, canaux WebSocket, sécurité locale | ✅ | `test_canaux_separes_et_analyse_en_direct`, `test_securite_locale` |
 | 13 | Les 40 assertions | ✅ | [RAPPORT_VALIDATION.md](docs/RAPPORT_VALIDATION.md) |
-| 14 | `MACROFLOW.cmd`, serveur et tests en version Windows | ✅ | exécutés sous Wine 9.0 avec Python pour Windows |
-| 14 | Scripts PowerShell | ✅ | exécutés avec PowerShell 7.7 sous Linux |
-| 14 | PC Windows 10 ou 11 réel, Windows PowerShell 5.1, macOS | 🟦 | aucun disponible pendant le développement |
+| 14 | Vrai Windows (Server 2025) : `MACROFLOW.cmd`, scripts avec Windows PowerShell 5.1, 124 tests, navigateur | ✅ | [exécution du 24/12/2026](https://github.com/nathandroppro-collab/macroflow/actions/runs/51573097896) |
+| 14 | Linux avec Python 3.12 et 3.14 | ✅ | même exécution, et rapport de validation |
+| 14 | macOS | 🟦 | archive, démarrage et contrôle réussis, 120 tests sur 121 lors d'un premier essai. L'échec venait d'une attente trop courte dans un test, corrigée depuis ; la nouvelle exécution attend une machine Mac libre. |
+| 14 | Votre PC, Windows 10 ou 11 édition courante | 🔶 | à lancer chez vous |
 | 14 | Archive ZIP, extraite et lancée dans un dossier neuf | ✅ | voir « Tests effectués » |
 
 ## Fichiers livrés
@@ -56,7 +57,7 @@ Dernière mise à jour : 24 décembre 2026. Pour reprendre, dites « Continue MA
 
 ## Tests effectués
 
-Les chiffres à jour sont dans [docs/RAPPORT_VALIDATION.md](docs/RAPPORT_VALIDATION.md). Ils viennent d'exécutions réelles, sous Linux et avec Python pour Windows.
+Les chiffres à jour sont dans [docs/RAPPORT_VALIDATION.md](docs/RAPPORT_VALIDATION.md). Ils viennent d'exécutions réelles, sous Windows et Linux.
 
 ## Erreurs et points ouverts
 
@@ -70,11 +71,10 @@ Aucun test en échec connu. Les limites et résultats défavorables sont conserv
    .\MACROFLOW.cmd
    ```
 
-2. Vérification complète sur ce PC :
+2. Contrôle rapide, dans un second terminal ouvert dans le même dossier :
 
    ```
-   .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-   .\.venv\Scripts\python.exe scripts\rapport.py
+   .\.venv\Scripts\python.exe scripts\controle.py
    ```
 
-3. Synchronisation réelle du BLS depuis votre connexion, onglet **Conjoncture**, puis import d'un vrai tableau du BEA.
+3. Quand vous aurez des transactions MES, MNQ ou MGC dont vous avez les droits : onglet **Imports**, puis **Laboratoire**. C'est la seule façon de mesurer quoi que ce soit sur un marché réel.

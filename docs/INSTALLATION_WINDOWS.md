@@ -82,16 +82,20 @@ npx playwright install chromium
 
 ## Ce qui a été vérifié
 
-| Élément | Vérification |
+Le 24 décembre 2026, l'archive a été décompressée et lancée sur une **vraie machine Windows** neuve, prêtée gratuitement par GitHub : Windows Server 2025, version 10.0.26100, celle de Windows 11 24H2. [Détail de l'exécution](https://github.com/nathandroppro-collab/macroflow/actions/runs/51573097896).
+
+| Élément | Résultat |
 |---|---|
-| `MACROFLOW.cmd` : installation, démarrage, `--stop` | exécuté depuis l'archive avec Python 3.12.10 pour Windows et les paquets Windows, sous **Wine 9.0** (couche de compatibilité Windows sur Linux), dans un dossier avec espace et accent |
-| Suite Python sur cette version Windows | 95 tests réussis, 0 échec |
-| Trois parcours dans un navigateur contre ce serveur Windows | 39 contrôles réussis |
-| Scripts `.ps1` | exécutés avec **PowerShell 7.7 sous Linux** : installation, démarrage, second démarrage, arrêt, réinitialisation, tests |
-| Un PC Windows 10 ou 11 réel, Windows PowerShell 5.1 | **non essayés** : aucun n'était disponible |
+| `MACROFLOW.cmd`, premier lancement, dossier avec espace et accent | installé et démarré |
+| `installer`, `demarrer`, `arreter`, `reinitialiser-demo` et `tester` avec **Windows PowerShell 5.1** | réussis |
+| Contrôle du serveur : analyse des trois actifs, bot simulé, export, aucune adresse externe | réussi |
+| Tous les tests, navigateur compris, Python 3.12.10 | 124 réussis, 0 échec |
+| Votre PC, Windows 10 ou 11 édition courante | **non essayé** : le double-clic, l'avertissement de fichier téléchargé et l'ouverture automatique du navigateur restent à voir chez vous |
+
+Vous pouvez refaire cette vérification : onglet **Actions** du dépôt, **Vérification sur machines neuves**, **Run workflow**.
 
 En cas de message inattendu, voyez [ERREURS.md](ERREURS.md).
 
 ## Linux et macOS
 
-`./scripts/macroflow.sh` installe au premier lancement puis démarre. Mêmes options que ci-dessus. Vérifié sous Linux seulement.
+`./scripts/macroflow.sh` installe au premier lancement puis démarre. Mêmes options que ci-dessus. Vérifié sous Linux avec Python 3.12 et 3.14. Sous macOS : archive, démarrage et contrôle réussis, 120 tests sur 121 lors d'un premier essai. L'échec venait d'une attente trop courte dans un test, corrigée depuis ; la nouvelle exécution attend une machine Mac libre.

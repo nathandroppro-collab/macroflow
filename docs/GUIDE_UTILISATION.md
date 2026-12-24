@@ -31,6 +31,8 @@ L'onglet **Guide** (code `AID`) contient un bouton pour chaque étape. Voici ce 
 
 ## Lire une analyse
 
+![Pourquoi ce résultat](images/pourquoi.png)
+
 Les trois nombres se partagent 100 points. Ce sont des **appuis techniques**, pas des chances. « Indécis » : les deux premiers scénarios se valent. « Contradictoire » : le prix et le flux d'ordres s'opposent. « Range » : un vrai scénario de marché latéral, pas une absence de réponse.
 
 La ligne du bas donne le nombre d'indicateurs exploitables, la qualité des données, l'heure de fin de la projection et le statut du GEX. Une analyse n'ouvre, ne modifie et n'annule jamais un ordre.
@@ -55,9 +57,13 @@ Tout se règle dans l'**Atelier de stratégie** : réglage global, exception par
 
 ## Macro
 
+![Réaction des trois marchés](images/reaction.png)
+
 - **Macro et calendrier** : annonces du jeu, unité, source, effet sur chaque actif, filtres, saisie d'une estimation ou d'une publication, report, annulation. Pour qu'une annonce secondaire suspende un actif, ajoutez son nom dans l'atelier, **Filtre macro**.
 - **Réaction des marchés** : les trois actifs autour de l'annonce, depuis l'heure officielle ou depuis la réception.
 - **Conjoncture** : séries, taux, synchronisation gratuite, et **Établir le résumé** pour préparer la séance.
+
+![Conjoncture, données officielles](images/conjoncture.png)
 
 Fed Funds, production industrielle et dollar s'importent en deux gestes : lien **XML** sur la page H.15, G.17 ou H.10 de la Réserve fédérale, puis **Choisir un fichier**.
 
@@ -77,6 +83,8 @@ La fiche du jeu liste aussi les échéances, leurs jours restants et la décisio
 **Fichier mis à jour en continu** lit un CSV que votre propre outil complète. L'application reprend au bon endroit après une coupure. Si vos données ont un retard, indiquez-le : la source est alors dite différée.
 
 ## Laboratoire
+
+![Laboratoire](images/laboratoire.png)
 
 | Étude | Question |
 |---|---|
