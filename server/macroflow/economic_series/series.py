@@ -198,6 +198,32 @@ def parse_series_csv(rows) -> tuple[dict, list]:
     return out, err
 
 
+# Fichiers « une date, puis une colonne par série », tels que FRED les donne à télécharger à la main.
+DATES = ("observation_date", "date", "period", "periode", "période")
+COLONNES = {"ICSA": ("Demandes initiales d'allocations chômage CVS", "emploi", "demandes par semaine"), "CCSA": ("Demandes continues d'allocations chômage CVS", "emploi", "allocataires")}
+
+
+def parse_columns(cols: list[str], rows) -> dict:
+    """{title, unit, lines} : chaque colonne est une série. Une case vide ou un point signifie « absent » et n'est jamais remplacé."""
+    D = {c: [] for c in cols[1:] if c and c.strip()}
+    for n, r in enumerate(rows, 2):
+        try:
+            p = _period(r[cols[0]])
+            for c, L in D.items():
+                if str(r.get(c) or "").strip() not in ("", ".", "NA", "N/A"):
+                    L.append({"period": p, "value": number(r[c], c)})
+        except (ValueError, KeyError, TypeError) as e:
+            raise ValueError(f"ligne {n} : {e}") from None
+    lines = []
+    for i, (c, L) in enumerate(D.items(), 1):
+        k = COLONNES.get(c.strip())
+        if L:
+            lines.append({"line": i, "id": c.strip() if k else "IMP_" + re.sub(r"[^A-Za-z0-9_\-]", "", c)[:40], "label": k[0] if k else c.strip()[:120], "theme": k[1] if k else "import", "unit": k[2] if k else "unité non indiquée", "rows": sorted(L, key=lambda x: x["period"])})
+    if not lines:
+        raise ValueError("aucune valeur lue dans ce fichier")
+    return {"title": "Séries en colonnes", "unit": "", "lines": lines}
+
+
 # Séries du BEA reconnues dans leurs fichiers complets et dans leurs tableaux interactifs : (libellé, thème, unité, rythme).
 BEA = {"DPCERG": ("PCE, indice des prix CVS", "inflation", "indice 2017=100", "mensuel"), "DPCCRG": ("PCE sous-jacent, indice des prix CVS", "inflation", "indice 2017=100", "mensuel"),
        "A191RL": ("PIB réel, variation trimestrielle annualisée", "activité", "% en rythme annuel", "trimestriel"), "DPCERL": ("Consommation réelle, variation trimestrielle annualisée", "activité", "% en rythme annuel", "trimestriel"),

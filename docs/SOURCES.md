@@ -180,7 +180,7 @@ Un indice de niveau n'est jamais présenté comme un taux : les variations mensu
 | PIB réel annualisé | Import gratuit : fichier trimestriel complet du BEA, ou son tableau 1.1.1 en CSV | https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles |
 | Production industrielle | Téléchargez le fichier XML de la page G.17, puis importez-le ici | https://www.federalreserve.gov/releases/g17/ |
 | ISM et PMI | Données sous licence : aucun accès gratuit automatisé | — |
-| Demandes d'allocations chômage | Le site du ministère du Travail refuse les programmes : consultation par le lien, ou import CSV | https://www.dol.gov/ui/data.pdf |
+| Demandes d'allocations chômage | Le site du ministère du Travail refuse les programmes. Sur FRED, enregistrez le CSV de la série ICSA, puis importez-le ici | https://fred.stlouisfed.org/series/ICSA |
 | Projections et dot plot du FOMC | Publiés en PDF et HTML : consultation par le lien | https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm |
 | Dollar, indice large de la Fed | Téléchargez le fichier XML de la page H.10, puis importez-le ici | https://www.federalreserve.gov/releases/h10/current/ |
 | Taux directeur de la Banque d'Angleterre | Sa base de données refuse les robots : consultation par le lien, ou import CSV | https://www.bankofengland.co.uk/monetary-policy/the-interest-rate-bank-rate |

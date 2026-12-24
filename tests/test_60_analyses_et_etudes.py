@@ -99,6 +99,15 @@ def test_series_importees(client, tmp_path):
     assert next(x for x in s["available"] if x["id"] == i)["unit"] == "%" and [v["value"] for v in s["data"][i]] == [.3, .4]
 
 
+def test_allocations_chomage_par_fichier(client, tmp_path):
+    """CSV « une date, une colonne par série » : allocations chômage reconnues, case vide jamais remplacée, ligne illisible citée, série retirée des indisponibles."""
+    f = tmp_path / "ICSA.csv"; f.write_text("observation_date,ICSA,AUTRE\n2026-12-05,221000,1.5\n2026-12-12,.,1.6\n2026-12-19,224000,\n")
+    t = upload(client, f)["token"]; p = client.post(f"/macro/import-series?token={t}").json(); assert p["kind"] == "columns" and [(x["label"][:18], x["n"], x["unit"]) for x in p["lines"]] == [("Demandes initiales", 2, "demandes par semaine"), ("AUTRE", 2, "unité non indiquée")]
+    assert any("allocations" in x["label"] for x in client.get("/macro/series").json()["unavailable"]) and client.post(f"/macro/import-series?token={t}&lines=1").json()["imported"] == {"ICSA": 2}
+    s = client.get("/macro/series?ids=ICSA").json(); assert [(x["period"], x["value"]) for x in s["data"]["ICSA"]] == [("2026-12-05", 221000), ("2026-12-19", 224000)] and not any("allocations" in x["label"] for x in s["unavailable"])
+    f.write_text("observation_date,ICSA\n2026-12-05,221000\nhier,3\n"); r = client.post(f"/macro/import-series?token={upload(client, f)['token']}"); assert r.status_code == 400 and r.json()["error"].startswith("ligne 3")
+
+
 def test_actualisation_impossible(client):
     """Flux interrompu ou donnée périmée : aucun nouveau score, l'ancien résultat reste daté."""
     client.post("/replay", json={"action": "load", "source": {"type": "scenario", "key": "coupure"}})

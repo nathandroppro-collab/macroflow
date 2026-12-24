@@ -976,7 +976,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     @app.post("/macro/import-series")
     def macro_import_series(token: str, lines: str = "", theme: str = "import"):
         """Série au modèle CSV, tableau ou fichier complet du BEA, ZIP de la Réserve fédérale : aperçu d'abord, import des lignes choisies ensuite."""
-        from ..economic_series.series import parse_series_csv, parse_bea, parse_bea_flat, parse_fed, FLAT, THEMES
+        from ..economic_series.series import parse_series_csv, parse_columns, parse_bea, parse_bea_flat, parse_fed, FLAT, THEMES, DATES
         p = _upload(token)
         want = {int(x) for x in lines.split(",") if x.strip().isdigit()}
         show = lambda t, kind: {"ok": True, "kind": kind, "title": t["title"], "unit": t["unit"], "lines": [{"line": x["line"], "label": x["label"], "unit": x.get("unit"), "theme": x.get("theme"), "n": len(x["rows"]), "last": x["rows"][-1]} for x in t["lines"]]}
@@ -991,6 +991,11 @@ def create_app(var: Path | None = None) -> FastAPI:
         if "series_id" in cols:
             S, err = parse_series_csv(rows)
             return {"ok": bool(S), "kind": "csv", "imported": {k: hub.common.series_import(k, v) for k, v in S.items()}, "errors": err}
+        if len(cols) > 1 and cols[0].strip().lower() in DATES:
+            t = parse_columns(cols, rows)
+            if not want:
+                return show(t, "columns")
+            return {"ok": True, "kind": "columns", "errors": [], "imported": {x["id"]: hub.common.series_import(x["id"], {**x, "source": "Fichier importé"}) for x in t["lines"] if x["line"] in want}}
         t = parse_bea(p.read_text("utf-8-sig", "replace"))
         if not want:
             return show(t, "bea")

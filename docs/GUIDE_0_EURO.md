@@ -54,7 +54,7 @@ Chaque source a un quota local plus strict que sa limite publiée et un cache da
 
 **Calendrier et flux RSS du BLS.** Son site refuse les programmes qui n'indiquent aucun contact. Deux solutions gratuites : télécharger le fichier ICS avec votre navigateur puis l'importer, ou saisir un contact facultatif dans **Sources et latence**. Ce contact reste sur votre PC et n'est envoyé qu'au BLS. Son API de données (CPI, emploi, PPI) n'est pas concernée.
 
-À importer vous-même, gratuitement : production industrielle, dollar et taux d'escompte depuis les fichiers XML de la Réserve fédérale, PCE et PIB depuis les fichiers complets du BEA (rubrique « Flat Files », données mensuelles puis trimestrielles) ou ses tableaux en CSV, calendriers ICS ou CSV. Les demandes d'allocations chômage se consultent par le lien ou s'importent en CSV : le site du ministère du Travail refuse les programmes, et MACROFLOW respecte ce refus. Le détail est dans [SOURCES.md](SOURCES.md).
+À importer vous-même, gratuitement : production industrielle, dollar et taux d'escompte depuis les fichiers XML de la Réserve fédérale, PCE et PIB depuis les fichiers complets du BEA (rubrique « Flat Files », données mensuelles puis trimestrielles) ou ses tableaux en CSV, calendriers ICS ou CSV. Pour les demandes d'allocations chômage, enregistrez avec votre navigateur le CSV de la série ICSA sur FRED, puis importez-le : le site du ministère du Travail refuse les programmes, et FRED interdit les robots. MACROFLOW respecte ces deux règles. Le détail est dans [SOURCES.md](SOURCES.md).
 
 ## Ce que les données gratuites ne permettent pas
 

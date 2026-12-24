@@ -106,7 +106,7 @@ Modèle CSV des événements et prévisions, import ICS :: Imports, modèles :: 
 Date économique, dernière réception, délai, dernière réussite, prochain contrôle ; badge « ancien » en panne :: Conjoncture, Sources :: 26 nav:ecrans
 Inflation : CPI, Core CPI, PPI, PCE, Core PCE, mensuel et annuel, CVS et non CVS :: Conjoncture :: bls_en_une_requete fichiers_complets_du_bea resume_du_matin_sans_invention
 Emploi : NFP, chômage, salaires, JOLTS, révisions séparées :: Conjoncture :: bls_en_une_requete resume_du_matin_sans_invention
-~ Allocations chômage : le site du ministère du Travail refuse les programmes ; import CSV et lien prévus :: Conjoncture :: series_importees reel:24/12/2026
+~ Allocations chômage : le site du ministère du Travail refuse les programmes ; import du CSV de FRED prévu :: Conjoncture, Importer une série :: allocations_chomage_par_fichier reel:24/12/2026
 Activité : ventes au détail du Census ; PIB, consommation et production industrielle par fichiers officiels ; ISM et PMI par import autorisé :: Conjoncture :: ventes_au_detail_du_census ventes_au_detail_dans_l_application fichiers_complets_du_bea fichier_xml_de_la_reserve_federale series_importees reel:24/12/2026
 FOMC : décision, conférence et compte rendu représentés séparément ; projections par lien :: Macro et calendrier :: annonces_reconnues_par_leur_titre 22 publications_rattachees_au_calendrier
 Options BCE, Banque d'Angleterre et Banque du Japon, éteintes par défaut, jamais prioritaires sur la Fed :: Sources et latence :: options_eteintes_puis_choisies messages_americains_prioritaires reel:24/12/2026

@@ -18,7 +18,7 @@ Dernière mise à jour : 24 décembre 2026. Pour reprendre, dites « Continue MA
 | 04 | Import CSV et Parquet, niveaux A, B, C, erreurs par ligne, corrections versionnées, trous prouvés et réparés | ✅ | tests 14, 31 ; `test_70`, `test_98`, `test_versions_observee_et_corrigee`, `test_messages_d_import_en_francais` |
 | 04 A | Chemins séparés, latence, charge à 1×, 5× et 10×, mode fluide et économe | ✅ | tests 17, 24 ; [RAPPORT_CHARGE.md](docs/RAPPORT_CHARGE.md) |
 | 04 A | Fichier lu en continu, reprise, saut d'horloge, flux différé | ✅ | test 18 ; `test_80` |
-| 04 A | Exports de NinjaTrader et de Sierra Chart, fichiers de plusieurs millions de lignes, fuseau vérifié avant l'import | ✅ | `test_91`, sur fichiers fabriqués ; un vrai export reste à essayer |
+| 04 A | Exports de NinjaTrader et de Sierra Chart, fichiers de plusieurs millions de lignes, fuseau vérifié avant l'import | ✅ | `test_91`, sur fichiers fabriqués : 5,6 millions de transactions importées en 5 s, séance de 400 000 transactions ouverte en 4 s. Un vrai export reste à essayer |
 | 04 A | Flux de marché réel gratuit | 🔶 | aucune source autorisée identifiée, aucune activée |
 | 04 B | Calendrier versionné, horaire approximatif ou inconnu, consensus figé, surprise, révision, réaction | ✅ | tests 20 à 23 ; `test_95` |
 | 04 B | Réserve fédérale (RSS) et Trésor (XML), sources réelles | ✅ | réception réelle les 23 et 24/12/2026 |
@@ -27,7 +27,7 @@ Dernière mise à jour : 24 décembre 2026. Pour reprendre, dites « Continue MA
 | 04 B | Fed de New York : fourchette cible et taux effectif des Fed Funds | ✅ | 1 498 jours reçus le 24/12/2026, identiques au fichier H.15 ; `test_97` |
 | 04 B | Census : ventes au détail | ✅ | 83 mois reçus le 24/12/2026 ; `test_ventes_au_detail_du_census` |
 | 04 B | En option, éteintes au départ : BCE, Banque d'Angleterre et Banque du Japon | ✅ | reçues le 24/12/2026 ; `test_options_eteintes_puis_choisies` |
-| 04 B | Demandes d'allocations chômage | 🔶 | le site du ministère du Travail refuse les programmes (HTTP 403) ; import CSV disponible |
+| 04 B | Demandes d'allocations chômage | 🔶 | le site du ministère du Travail refuse les programmes (HTTP 403) ; import du CSV de FRED testé sur un fichier fabriqué |
 | 04 B | BLS, RSS et calendrier ICS réels | 🔶 | refusés par le BLS sans contact (HTTP 403) ; contact facultatif prévu, import manuel disponible |
 | 04 B | BEA : fichiers complets et tableaux interactifs, PCE et PIB | ✅ | quatre vrais fichiers importés le 24/12/2026 ; `test_vrais_tableaux_du_bea`, `test_fichiers_complets_du_bea` |
 | 05 | Six indicateurs, ancrages, composite, HVN et LVN, divergences | ✅ | tests 1 à 6 ; `test_98`, `test_ancrages_evenement_et_pivot` |
