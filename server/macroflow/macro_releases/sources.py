@@ -306,7 +306,8 @@ def sync(fetcher: Fetcher, store, years=6, only=None) -> list[dict]:
     step("ust_nominal", ust("nominal", "ust_nominal")); step("ust_real", ust("real", "ust_real"))
     step("fed_monetary", rss("fed_monetary")); step("fed_speeches", rss("fed_speeches"))
     step("bls_api", bls); step("bls_ics", ics); step("bls_rss", rss("bls_rss"))
-    step("nyfed_effr", nyfed); step("ecb_rates", ecb); step("ecb_press", rss("ecb_press")); step("boe_news", rss("boe_news")); step("boj_news", rss("boj_news")); step("census_retail", census)
+    step("nyfed_effr", nyfed); step("census_retail", census)
+    step("ecb_press", rss("ecb_press")); step("boe_news", rss("boe_news")); step("boj_news", rss("boj_news")); step("ecb_rates", ecb)      # la plus lente en dernier : elle ne retarde personne
     return rep
 
 

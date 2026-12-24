@@ -37,6 +37,7 @@ def test_options_eteintes_puis_choisies(tmp_path):
         with pytest.raises(MS.SourceError, match="activez-la"):
             f.get(sid)
     f.enabled = set(OPT); r = MS.sync(f, db, only=OPT); assert {x["id"] for x in r} == OPT and all(x["ok"] for x in r) and len(calls) == 5
+    assert [x["id"] for x in r][-1] == "ecb_rates"                                             # la réponse la plus lente passe en dernier
     assert {MS.feed_name(n["feed"]) for n in db.news()} == {"BCE", "Banque d'Angleterre", "Banque du Japon"} and all(n["published"] for n in db.news()) and db.series_get("ECB_DFR")[-1]["value"] == 1.5
     MS.sync(f, db, only=OPT); f.enabled = set(); MS.sync(f, db, only=OPT); assert len(calls) == 5 and all(h["User-Agent"] == "macroflow-local/2.3" for _, h in calls)
     assert {x["id"]: (x["optional"], x["enabled"]) for x in f.status()} == {x["id"]: (x["id"] in OPT, x["id"] not in OPT) for x in MS.REGISTRY}
