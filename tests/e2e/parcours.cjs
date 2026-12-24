@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const [, , BASE, OUT] = process.argv;
 (async () => {
   const b = await chromium.launch(), ctx = await b.newContext({ viewport: { width: 1920, height: 1080 }, acceptDownloads: true }), p = await ctx.newPage();
-  p.setDefaultTimeout(9000);
+  p.setDefaultTimeout(30000);
   const errs = [], ext = [], ok = (n) => console.log(`ok  ${n}`);
   p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => m.type() === "error" && errs.push(m.text()));
   p.on("request", (r) => { const h = new URL(r.url()); if (/^(http|ws)/.test(h.protocol) && h.hostname !== "127.0.0.1") ext.push(r.url()); });

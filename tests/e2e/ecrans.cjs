@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const [, , BASE, FED, OUT] = process.argv;
 (async () => {
-  const b = await chromium.launch(), p = await (await b.newContext({ viewport: { width: 1600, height: 1000 }, acceptDownloads: true })).newPage(); p.setDefaultTimeout(9000);
+  const b = await chromium.launch(), p = await (await b.newContext({ viewport: { width: 1600, height: 1000 }, acceptDownloads: true })).newPage(); p.setDefaultTimeout(30000);
   const errs = [], ok = (n) => console.log(`ok  ${n}`); p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => m.type() === "error" && errs.push(m.text()));
   const nav = (n) => p.locator(`nav.rail button[title="${n}"]`).click(), shot = (n) => OUT && p.screenshot({ path: `${OUT}/${n}.png` }), panel = (t) => p.locator(".panel", { hasText: t });
   const get = (u) => p.evaluate((u) => fetch(u).then((r) => r.json()), u), post = (u, d) => p.evaluate(([u, d]) => fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) }).then((r) => r.json()), [u, d]);

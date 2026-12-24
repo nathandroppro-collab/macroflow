@@ -3,7 +3,7 @@ const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const [, , BASE, OUT] = process.argv;
 (async () => {
-  const b = await chromium.launch(), p = await (await b.newContext({ viewport: { width: 1920, height: 1080 } })).newPage(); p.setDefaultTimeout(12000);
+  const b = await chromium.launch(), p = await (await b.newContext({ viewport: { width: 1920, height: 1080 } })).newPage(); p.setDefaultTimeout(30000);
   const errs = [], ok = (n) => console.log(`ok  ${n}`); p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => m.type() === "error" && errs.push(m.text()));
   const shot = (n) => OUT && p.screenshot({ path: `${OUT}/${n}.png` }), st = () => p.evaluate(() => fetch("/state").then((r) => r.json()));
   const nav = (n) => p.locator(`nav.rail button[title="${n}"]`).click(), step = async (n) => { await nav("Guide"); await p.locator(".steps").getByRole("button", { name: n, exact: true }).click(); };

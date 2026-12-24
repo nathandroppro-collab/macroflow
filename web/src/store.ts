@@ -25,6 +25,12 @@ addEventListener("hashchange", () => set({ view: location.hash.slice(2) || "marc
 let tid = 0;
 export const toast = (text: string, kind: "ok" | "err" = "ok") => { const id = ++tid; set({ toast: { id, text, kind } }); setTimeout(() => st.toast?.id === id && set({ toast: null }), kind === "err" ? 7000 : 3200); };
 
+/** Calcul de plusieurs secondes : dit ce qui se passe s'il dure plus d'une demi-seconde. */
+export async function busy<T>(text: string, p: Promise<T>): Promise<T> {
+  const id = ++tid, t = setTimeout(() => set({ toast: { id, text, kind: "ok" } }), 500);
+  try { return await p; } finally { clearTimeout(t); if (st.toast?.id === id) set({ toast: null }); }
+}
+export const RECALCUL = "Recalcul des séances de référence avec ce réglage…";
 /** Confirmation dans l'interface. Fermer la fenêtre vaut refus. */
 export const ask = (text: string) => new Promise<boolean>((ok) => set({ ask: { text, end: (r) => { set({ ask: null }); ok(r); } } }));
 
@@ -123,7 +129,7 @@ export const applyAdvice = () => act(async () => {
   const L = st.s!.advice, { active } = await api("/configs"), d = structuredClone(active.doc);
   for (const a of L) { d.global[a.key] = a.value; for (const i of INSTS) delete d.overrides?.[i]?.[a.key]; }
   d.name = `${d.name} + ${L.map((a) => a.label).join(", ")}`.slice(0, 60);
-  await api("/configs", { doc: d, activate: true });
+  await busy(RECALCUL, api("/configs", { doc: d, activate: true }));
   await api("/replay", { mode: st.mode, action: "reset" });
   set({ cfgRev: st.cfgRev + 1 });
 }, "Réglage activé, scénario rechargé");

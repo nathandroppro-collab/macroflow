@@ -82,14 +82,14 @@ npx playwright install chromium
 
 ## Ce qui a été vérifié
 
-Le 24 décembre 2026, l'archive a été décompressée et lancée sur une **vraie machine Windows** neuve, prêtée gratuitement par GitHub : Windows Server 2025, version 10.0.26100, celle de Windows 11 24H2. [Détail de l'exécution](https://github.com/nathandroppro-collab/macroflow/actions/runs/51595838002).
+Le 24 décembre 2026, l'archive a été décompressée et lancée sur une **vraie machine Windows** neuve, prêtée gratuitement par GitHub : Windows Server 2025, version 10.0.26100, celle de Windows 11 24H2. [Détail de l'exécution](https://github.com/nathandroppro-collab/macroflow/actions/runs/51609983315).
 
 | Élément | Résultat |
 |---|---|
 | `MACROFLOW.cmd`, premier lancement, dossier avec espace et accent | installé et démarré |
 | `installer`, `demarrer`, `arreter`, `reinitialiser-demo` et `tester` avec **Windows PowerShell 5.1** | réussis |
 | Contrôle du serveur : analyse des trois actifs, bot simulé, export, aucune adresse externe | réussi |
-| Tous les tests, navigateur compris, Python 3.12.10 | 256 réussis, 0 échec |
+| Tous les tests, navigateur compris, Python 3.12.10 | 266 réussis, 0 échec |
 | Votre PC, Windows 10 ou 11 édition courante | **non essayé** : le double-clic, l'avertissement de fichier téléchargé et l'ouverture automatique du navigateur restent à voir chez vous |
 
 Vous pouvez refaire cette vérification : onglet **Actions** du dépôt, **Vérification sur machines neuves**, **Run workflow**.
@@ -98,4 +98,4 @@ En cas de message inattendu, voyez [ERREURS.md](ERREURS.md).
 
 ## Linux et macOS
 
-`./scripts/macroflow.sh` installe au premier lancement puis démarre. Mêmes options que ci-dessus. Vérifié le 24 décembre 2026 sous Linux avec Python 3.12 et 3.14 : 256 tests réussis, 0 échec. Sous macOS (processeur Apple, Python 3.12), 124 tests réussis sur la version du matin même : GitHub n'a pas pu prêter de machine macOS depuis.
+`./scripts/macroflow.sh` installe au premier lancement puis démarre. Mêmes options que ci-dessus. Vérifié le 24 décembre 2026 sous Linux avec Python 3.12 et 3.14 : 266 tests réussis, 0 échec. Sous macOS (processeur Apple, Python 3.12), 124 tests réussis sur la version du matin même : GitHub n'a pas pu prêter de machine macOS depuis.
