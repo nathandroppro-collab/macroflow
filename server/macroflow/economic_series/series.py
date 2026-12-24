@@ -19,6 +19,8 @@ TREASURY = {"UST2Y": ("Rendement US 2 ans", "taux nominaux", "BC_2YEAR", "nomina
 # Fed de New York : une même réponse donne, jour par jour, le taux effectif et la fourchette cible en vigueur.
 NYFED = {"NYF_TARGET_LOW": ("Fourchette cible des Fed Funds, borne basse", "targetRateFrom"), "NYF_TARGET_HIGH": ("Fourchette cible des Fed Funds, borne haute", "targetRateTo"), "NYF_EFFR": ("Taux effectif des Fed Funds", "percentRate")}
 ECB = {"ECB_DFR": "BCE, taux de la facilité de dépôt"}
+# Census, estimation avancée des ventes au détail : (libellé, catégorie du fichier, corrigé des variations saisonnières).
+CENSUS = {"CEN_RS": ("Ventes au détail et restauration CVS", "44X72", True), "CEN_RSXA": ("Ventes au détail hors automobile CVS", "44Y72", True), "CEN_RSXAG": ("Ventes au détail hors automobile et carburants CVS", "44W72", True), "CEN_RSN": ("Ventes au détail et restauration, non CVS", "44X72", False)}
 
 
 def decode_nyfed(raw: bytes | str) -> dict[str, list[dict]]:
@@ -34,6 +36,51 @@ def decode_nyfed(raw: bytes | str) -> dict[str, list[dict]]:
             if isinstance(x.get(f), (int, float)):
                 out[k].append({"period": d, "value": float(x[f])})
     return {k: sorted(v, key=lambda r: r["period"]) for k, v in out.items()}
+
+
+def decode_census(raw: bytes) -> dict[str, list[dict]]:
+    """Fichier MARTS du Census (ZIP) : tables d'index puis valeurs. La variation mensuelle recalculée doit retrouver celle que le Census publie dans le même fichier."""
+    import csv, io, zipfile
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            i = next((i for i in z.infolist() if i.filename.lower().endswith("-mf.csv")), None)
+            if i is None or i.file_size > 60 << 20:
+                raise SourceError("Census : fichier inattendu dans l'archive")
+            text = z.read(i).decode("utf-8", "replace")
+    except zipfile.BadZipFile:
+        raise SourceError("Census : archive illisible") from None
+    T, name, want = {}, None, ("CATEGORIES", "DATA TYPES", "TIME PERIODS", "DATA")
+    for r in csv.reader(io.StringIO(text)):
+        if len(r) == 1:
+            name = r[0].strip()
+        elif r and name in want:
+            T.setdefault(name, []).append([c.strip() for c in r])
+    if any(len(T.get(k, [])) < 2 for k in want):
+        raise SourceError("Census : structure du fichier modifiée, rien n'est importé")
+    ix = lambda k, col: {r[0]: r[col] for r in T[k][1:]}
+    cat, typ, per = ix("CATEGORIES", 1), ix("DATA TYPES", 1), {k: _month(v) for k, v in ix("TIME PERIODS", 1).items()}
+    h = {c: n for n, c in enumerate(T["DATA"][0])}; lv: dict = {}; pc: dict = {}
+    for r in T["DATA"][1:]:
+        if r[h["et_idx"]] != "0" or r[h["geo_idx"]] != "1" or not re.fullmatch(r"-?\d+(\.\d+)?", r[h["val"]]):          # NA et Z : absent ou arrondi à zéro, jamais remplacé
+            continue
+        d = {"SM": lv, "MPCSM": pc}.get(typ.get(r[h["dt_idx"]]))
+        if d is not None:
+            d.setdefault((cat.get(r[h["cat_idx"]]), r[h["is_adj"]] == "1"), {})[per[r[h["per_idx"]]]] = float(r[h["val"]])
+    out = {}
+    for sid, (_, c, sa) in CENSUS.items():
+        v, p = lv.get((c, sa), {}), sorted(lv.get((c, sa), {})); q = pc.get((c, sa), {})
+        if any(abs(100 * (v[b] / v[a] - 1) - q[b]) > .11 for a, b in list(zip(p, p[1:]))[-24:] if b in q):
+            raise SourceError("Census : variations incohérentes avec les niveaux, rien n'est importé")
+        out[sid] = [{"period": x, "value": v[x]} for x in p]
+    return out
+
+
+def _month(s: str) -> str:
+    """« Nov-2026 » -> « 2026-11 »."""
+    m = re.fullmatch(r"([A-Za-z]{3})-(\d{4})", s)
+    if not m or m[1].upper() not in MONTHS:
+        raise SourceError(f"Census : période « {s} » illisible")
+    return f"{m[2]}-{MONTHS[m[1].upper()]:02d}"
 
 
 def decode_ecb(raw: bytes) -> list[dict]:

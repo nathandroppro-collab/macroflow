@@ -4,7 +4,7 @@
 
 Aucune source ne demande de compte, de clé ou de moyen de paiement. Aucune n'est contactée sans votre action : bouton « Synchroniser les sources gratuites », « Tester » ou rafraîchissement automatique que vous activez.
 
-Domaines autorisés dans le code, et aucun autre : `api.bls.gov`, `data-api.ecb.europa.eu`, `home.treasury.gov`, `markets.newyorkfed.org`, `www.bankofengland.co.uk`, `www.bls.gov`, `www.ecb.europa.eu`, `www.federalreserve.gov`.
+Domaines autorisés dans le code, et aucun autre : `api.bls.gov`, `data-api.ecb.europa.eu`, `home.treasury.gov`, `markets.newyorkfed.org`, `www.bankofengland.co.uk`, `www.bls.gov`, `www.boj.or.jp`, `www.census.gov`, `www.ecb.europa.eu`, `www.federalreserve.gov`.
 
 ## Sources interrogeables
 
@@ -85,7 +85,7 @@ Domaines autorisés dans le code, et aucun autre : `api.bls.gov`, `data-api.ecb.
 - Limites : aucune limite chiffrée ; une requête par heure ici. Quota appliqué ici : 24 requêtes par jour, 60 minutes au moins entre deux requêtes identiques
 - Fréquence officielle : chaque jour ouvré, pour la veille. Statut affiché : QUOTIDIEN
 - Droits : Usage gratuit ; mention de la Fed de New York exigée.
-- Vérification des conditions : NON RELUE directement. Essai réel du 24/12/2026 : réponse sans clé, taux effectif et fourchette cible. La mention demandée par la Fed de New York, retrouvée par recherche, est affichée sous la courbe. Page des conditions non relue directement : consultez-la avant un usage régulier.
+- Vérification des conditions : 2026-12-24. Conditions de la Fed de New York relues : accès automatisé, téléchargement, conservation et usage permis. La mention qu'elle impose est affichée sous la courbe, mot pour mot.
 - Conditions : https://www.newyorkfed.org/privacy/termsofuse
 
 ### BCE · communiqués, discours, entretiens
@@ -121,6 +121,27 @@ Domaines autorisés dans le code, et aucun autre : `api.bls.gov`, `data-api.ecb.
 - Vérification des conditions : 2026-12-24. Page de la Banque d'Angleterre relue : téléchargement et affichage permis pour un usage personnel ou interne, non commercial.
 - Conditions : https://www.bankofengland.co.uk/legal
 
+### Banque du Japon · publications, comptes rendus, discours
+
+- **En option, éteinte par défaut** : à activer dans « Sources et latence ».
+- Adresse : `https://www.boj.or.jp/en/rss/whatsnew.xml`
+- Accès : RSS. Coût : 0 €
+- Limites : aucune limite chiffrée ; une requête par heure ici. Quota appliqué ici : 24 requêtes par jour, 60 minutes au moins entre deux requêtes identiques
+- Fréquence officielle : à la publication. Statut affiché : PUBLICATION OFFICIELLE
+- Droits : Usage non commercial ; citer la Banque du Japon.
+- Vérification des conditions : 2026-12-24. Page de la Banque du Japon relue : reproduction permise hors usage commercial, en la citant.
+- Conditions : https://www.boj.or.jp/en/about/copyright.htm
+
+### Census · ventes au détail, estimation avancée
+
+- Adresse : `https://www.census.gov/econ_getzippedfile/?programCode=MARTS`
+- Accès : CSV zippé, sans inscription. Coût : 0 €
+- Limites : aucune limite chiffrée ; deux requêtes par jour ici. Quota appliqué ici : 4 requêtes par jour, 720 minutes au moins entre deux requêtes identiques
+- Fréquence officielle : mensuelle, vers le milieu du mois suivant. Statut affiché : PUBLICATION OFFICIELLE
+- Droits : Domaine public américain ; citer le Census.
+- Vérification des conditions : 2026-12-24. Pages du Census relues : données ouvertes, librement utilisables et réutilisables ; citation demandée. Fichier proposé en téléchargement direct, sans clé.
+- Conditions : https://www.census.gov/about/policies/open-gov.html
+
 ## Séries récupérées
 
 | Série | Libellé | Thème | Unité publiée | Rythme | Corrigée des variations saisonnières |
@@ -141,9 +162,13 @@ Domaines autorisés dans le code, et aucun autre : `api.bls.gov`, `data-api.ecb.
 | `NYF_TARGET_LOW` | Fourchette cible des Fed Funds, borne basse | Fed | % | quotidien | sans objet |
 | `NYF_TARGET_HIGH` | Fourchette cible des Fed Funds, borne haute | Fed | % | quotidien | sans objet |
 | `NYF_EFFR` | Taux effectif des Fed Funds | Fed | % | quotidien | sans objet |
+| `CEN_RS` | Ventes au détail et restauration CVS | activité | millions USD | mensuel | oui |
+| `CEN_RSXA` | Ventes au détail hors automobile CVS | activité | millions USD | mensuel | oui |
+| `CEN_RSXAG` | Ventes au détail hors automobile et carburants CVS | activité | millions USD | mensuel | oui |
+| `CEN_RSN` | Ventes au détail et restauration, non CVS | activité | millions USD | mensuel | non |
 | `ECB_DFR` | BCE, taux de la facilité de dépôt (option) | autres banques centrales | % | quotidien | sans objet |
 
-Mention demandée par la Fed de New York, affichée sous ses courbes : « The effective federal funds rate and target range are subject to the Terms of Use posted at newyorkfed.org. The New York Fed is not responsible for publication of these data by MACROFLOW, does not sanction or endorse any particular republication, and has no liability for your use. »
+Mention demandée par la Fed de New York, affichée sous ses courbes : « The Effective Federal Funds Rate and target range data is subject to the Terms of Use posted at newyorkfed.org. The New York Fed is not responsible for publication of the Effective Federal Funds Rate and target range data by MACROFLOW, does not sanction or endorse any particular republication, and has no liability for your use. »
 
 Un indice de niveau n'est jamais présenté comme un taux : les variations mensuelle et annuelle sont calculées à la demande et étiquetées. Grandeurs dérivées : écart 10 ans moins 2 ans en points de base, compensation d'inflation approchée (10 ans nominal moins 10 ans réel, à même date).
 
@@ -154,12 +179,10 @@ Un indice de niveau n'est jamais présenté comme un taux : les variations mensu
 | PCE et Core PCE | Import gratuit : fichier mensuel complet du BEA, ou son tableau 2.8.4 en CSV | https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles |
 | PIB réel annualisé | Import gratuit : fichier trimestriel complet du BEA, ou son tableau 1.1.1 en CSV | https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles |
 | Production industrielle | Téléchargez le fichier XML de la page G.17, puis importez-le ici | https://www.federalreserve.gov/releases/g17/ |
-| Ventes au détail | Import d'un fichier autorisé | https://www.census.gov/retail/index.html |
 | ISM et PMI | Données sous licence : aucun accès gratuit automatisé | — |
-| Demandes d'allocations chômage | Import d'un fichier autorisé | https://www.dol.gov/ui/data.pdf |
+| Demandes d'allocations chômage | Le site du ministère du Travail refuse les programmes : consultation par le lien, ou import CSV | https://www.dol.gov/ui/data.pdf |
 | Projections et dot plot du FOMC | Publiés en PDF et HTML : consultation par le lien | https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm |
 | Dollar, indice large de la Fed | Téléchargez le fichier XML de la page H.10, puis importez-le ici | https://www.federalreserve.gov/releases/h10/current/ |
-| Banque du Japon | Option : import CSV ou ICS de son calendrier public | https://www.boj.or.jp/en/about/calendar/index.htm |
 | Taux directeur de la Banque d'Angleterre | Sa base de données refuse les robots : consultation par le lien, ou import CSV | https://www.bankofengland.co.uk/monetary-policy/the-interest-rate-bank-rate |
 | Consensus des analystes | Aucune source gratuite vérifiée ; saisie « estimation personnelle » possible | — |
 

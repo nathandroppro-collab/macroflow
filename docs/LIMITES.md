@@ -36,8 +36,9 @@ Stratégie A, réglages initiaux, 45 séances fictives à graine fixe, quatre co
 | BLS, API v1 | **reçue le 24/12/2026** : neuf séries, 633 valeurs, en une seule requête. Auparavant, un appel par série épuisait le quota de l'adresse partagée (une série sur neuf reçue le 23/12) |
 | Réserve fédérale, fichiers XML H.15, G.17 et H.10 | téléchargés à la main et importés le 24/12/2026 : sept séries, valeurs jusqu'au 22/12/2026. Le site annonce ce téléchargement comme manuel, donc MACROFLOW ne l'automatise pas |
 | Fed de New York, fourchette cible et taux effectif | **reçus le 24/12/2026** sans clé : 1 498 jours depuis janvier 2021. Fourchette de 4,00 à 4,25 % en vigueur depuis le 10/12/2026, taux effectif 4,14 % |
-| BCE, taux de dépôt et communiqués ; Banque d'Angleterre, actualités | **reçus le 24/12/2026** : 2 184 jours, 15 et 50 messages. Taux de dépôt 2,75 %. La réponse chiffrée de la BCE peut prendre plus de dix secondes |
-| Banque du Japon | non essayée : son site n'était pas joignable depuis l'environnement de développement. Son calendrier s'importe en CSV ou ICS |
+| Census, ventes au détail | **reçues le 24/12/2026** : 83 mois, quatre séries. Novembre 2026 : 748,7 milliards de dollars, 0,0 % sur un mois. Les variations recalculées retrouvent celles que le Census publie |
+| BCE, taux de dépôt et communiqués ; Banque d'Angleterre et Banque du Japon, actualités | **reçus le 24/12/2026** : 2 184 jours, puis 15, 50 et 50 messages. Taux de dépôt 2,75 %. La réponse chiffrée de la BCE peut prendre plus de dix secondes |
+| Ministère du Travail, allocations chômage | **refusé** le 24/12/2026 (HTTP 403) : son site bloque les programmes. MACROFLOW ne contourne pas ce refus ; lien et import CSV proposés |
 | BLS, flux RSS et calendrier ICS | **refusés** le 24/12/2026 (HTTP 403) : le site du BLS bloque les programmes qui n'indiquent aucun contact. MACROFLOW n'en transmet aucun par défaut et n'essaie pas de contourner ce refus. Décodeurs testés sur des exemples locaux |
 | BEA, fichiers complets mensuel et trimestriel, tableaux 1.1.1 et 2.8.4 en CSV | téléchargés sur leur site et importés le 24/12/2026 : PCE jusqu'en novembre 2026, PIB du 3e trimestre à +4,3 %. Les deux formats donnent les mêmes valeurs. Leur site interdit la collecte automatique de ces fichiers : l'import reste manuel |
 

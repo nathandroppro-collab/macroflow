@@ -135,6 +135,8 @@ Séries économiques : un indice peut s'afficher en variation mensuelle ou annue
 
 Fourchette cible des Fed Funds : publiée chaque jour ouvré par la Fed de New York avec le taux effectif de la veille. Les quinze derniers jours sont relus à chaque synchronisation, pour recevoir une éventuelle correction. Une fourchette incohérente fait refuser toute la réponse.
 
+Ventes au détail : estimation avancée du Census, révisée les mois suivants ; chaque version reçue est gardée avec sa date. La variation mensuelle est calculée depuis les niveaux, et doit retrouver à l'arrondi près celle que le Census publie dans le même fichier. Sinon, rien n'est importé.
+
 Résumé du matin : il lit le calendrier public, les dernières valeurs, les révisions des 35 derniers jours et les messages officiels des trois derniers jours. Ce qui n'a pas été reçu est nommé, jamais supposé.
 
 Réaction : référence au dernier milieu bid/ask valide avant l'heure officielle. Deuxième lecture depuis la réception locale, seule utilisable par un bot. À 1 seconde, N/D si les données n'ont pas cette résolution.

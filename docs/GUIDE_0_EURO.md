@@ -8,7 +8,7 @@
 | Python et dépendances (licences libres) | 0 € | 0 € | 0 € |
 | Données fictives, scénarios, exemples | 0 € | 0 € | 0 € |
 | Import de vos propres fichiers | 0 € | 0 € | 0 € |
-| Sources macro publiques (BLS, Fed, Fed de New York, Trésor US, BCE, Banque d'Angleterre) | 0 € | 0 € | 0 € |
+| Sources macro publiques (BLS, Census, Fed, Fed de New York, Trésor US, BCE, Banque d'Angleterre, Banque du Japon) | 0 € | 0 € | 0 € |
 | Hébergement : votre PC | 0 € | 0 € | 0 € |
 | Intelligence artificielle : aucune, textes produits par des règles locales | 0 € | 0 € | 0 € |
 
@@ -39,11 +39,12 @@ Onglet **Conjoncture**, bouton **Synchroniser les sources gratuites**. Rien n'es
 | Source | Données | Rythme |
 |---|---|---|
 | BLS, API publique v1 | CPI et Core CPI (corrigés ou non), PPI, emploi non agricole, chômage, salaire horaire, JOLTS | mensuel |
+| Census | ventes au détail : total, hors automobile, hors automobile et carburants | mensuel |
 | Réserve fédérale, RSS | communiqués de politique monétaire, discours | à la publication |
 | Fed de New York, API publique | fourchette cible des Fed Funds et taux effectif, sur six ans | chaque jour ouvré, pour la veille |
 | Trésor américain, XML | taux 2, 10 et 30 ans, taux réel 10 ans, écart 10 − 2 ans, compensation d'inflation approchée | quotidien |
 | En option : BCE | taux de la facilité de dépôt, communiqués et discours | quotidien, à la publication |
-| En option : Banque d'Angleterre | actualités et comptes rendus | à la publication |
+| En option : Banque d'Angleterre, Banque du Japon | actualités, comptes rendus, discours | à la publication |
 
 Les options sont éteintes au départ. Cochez **Activer** dans **Sources et latence** : une source éteinte n'est jamais contactée.
 
@@ -53,7 +54,7 @@ Chaque source a un quota local plus strict que sa limite publiée et un cache da
 
 **Calendrier et flux RSS du BLS.** Son site refuse les programmes qui n'indiquent aucun contact. Deux solutions gratuites : télécharger le fichier ICS avec votre navigateur puis l'importer, ou saisir un contact facultatif dans **Sources et latence**. Ce contact reste sur votre PC et n'est envoyé qu'au BLS. Son API de données (CPI, emploi, PPI) n'est pas concernée.
 
-À importer vous-même, gratuitement : production industrielle, dollar et taux d'escompte depuis les fichiers XML de la Réserve fédérale, PCE et PIB depuis les fichiers complets du BEA (rubrique « Flat Files », données mensuelles puis trimestrielles) ou ses tableaux en CSV, ventes au détail, allocations chômage, calendriers ICS ou CSV. Le détail est dans [SOURCES.md](SOURCES.md).
+À importer vous-même, gratuitement : production industrielle, dollar et taux d'escompte depuis les fichiers XML de la Réserve fédérale, PCE et PIB depuis les fichiers complets du BEA (rubrique « Flat Files », données mensuelles puis trimestrielles) ou ses tableaux en CSV, calendriers ICS ou CSV. Les demandes d'allocations chômage se consultent par le lien ou s'importent en CSV : le site du ministère du Travail refuse les programmes, et MACROFLOW respecte ce refus. Le détail est dans [SOURCES.md](SOURCES.md).
 
 ## Ce que les données gratuites ne permettent pas
 

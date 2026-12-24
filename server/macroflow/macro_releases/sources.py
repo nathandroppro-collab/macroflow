@@ -1,5 +1,5 @@
-"""Sources publiques gratuites, sans clé : BLS (API v1, RSS, ICS), Réserve fédérale (RSS), Fed de New York (JSON), Trésor (XML), BEA (lien, import).
-En option, désactivées au départ : BCE (RSS, CSV) et Banque d'Angleterre (RSS).
+"""Sources publiques gratuites, sans clé : BLS (API v1, RSS, ICS), Réserve fédérale (RSS), Fed de New York (JSON), Trésor (XML), Census (ventes au détail), BEA (lien, import).
+En option, désactivées au départ : BCE (RSS, CSV), Banque d'Angleterre et Banque du Japon (RSS).
 
 Toujours hors de la boucle de décision. Liste blanche de domaines, quota local, cache conditionnel,
 attente progressive, arrêt net sur 429 ou changement de conditions. Jamais de repli payant.
@@ -13,20 +13,22 @@ from urllib.parse import urlparse
 from defusedxml import ElementTree as ET
 from ..timeutil import to_us, NY
 from ..macro_calendar.ics import decode_ics, classify
-from ..economic_series.series import SERIES, TREASURY, NYFED, ECB, decode_bls, decode_treasury, decode_nyfed, decode_ecb, transform, curve_metrics
+from ..economic_series.series import SERIES, TREASURY, NYFED, ECB, CENSUS, decode_bls, decode_treasury, decode_nyfed, decode_ecb, decode_census, transform, curve_metrics
 from .errors import SourceError, QuotaExceeded, TermsChanged
 
-ALLOWED = {"api.bls.gov", "www.bls.gov", "www.federalreserve.gov", "home.treasury.gov", "markets.newyorkfed.org", "www.ecb.europa.eu", "data-api.ecb.europa.eu", "www.bankofengland.co.uk"}
+ALLOWED = {"api.bls.gov", "www.bls.gov", "www.federalreserve.gov", "home.treasury.gov", "markets.newyorkfed.org", "www.ecb.europa.eu", "data-api.ecb.europa.eu", "www.bankofengland.co.uk", "www.boj.or.jp", "www.census.gov"}
 # Dernière lecture des conditions par l'éditeur du logiciel. None : page officielle non relue, à vérifier par l'utilisateur.
 BLS_CHECK = dict(verified=None, check="Limites annoncées par le BLS (25 requêtes, 25 séries, 10 ans) retrouvées par recherche le 23/12/2026. Page officielle non relue directement : consultez-la avant un usage régulier.")
 BLS_FILE = dict(verified=None, check="Essai réel du 24/12/2026 : le site du BLS a refusé la requête (HTTP 403) et rappelle que les programmes doivent respecter ses règles, dont un moyen de joindre leur propriétaire. Contact facultatif à saisir ci-dessous, ou import du fichier à la main.")
 FED_CHECK = dict(verified="2026-12-23", check="Page de la Réserve fédérale relue : contenu du domaine public, citation du Board demandée, logos et sceaux exclus.")
 UST_CHECK = dict(verified="2026-12-23", check="Documentation du flux XML du Trésor relue : adresse et paramètres conformes.")
-NYF_CHECK = dict(verified=None, check="Essai réel du 24/12/2026 : réponse sans clé, taux effectif et fourchette cible. La mention demandée par la Fed de New York, retrouvée par recherche, est affichée sous la courbe. Page des conditions non relue directement : consultez-la avant un usage régulier.")
+NYF_CHECK = dict(verified="2026-12-24", check="Conditions de la Fed de New York relues : accès automatisé, téléchargement, conservation et usage permis. La mention qu'elle impose est affichée sous la courbe, mot pour mot.")
+CEN_CHECK = dict(verified="2026-12-24", check="Pages du Census relues : données ouvertes, librement utilisables et réutilisables ; citation demandée. Fichier proposé en téléchargement direct, sans clé.")
+BOJ_CHECK = dict(verified="2026-12-24", check="Page de la Banque du Japon relue : reproduction permise hors usage commercial, en la citant.")
 ECB_CHECK = dict(verified="2026-12-24", check="Page de la BCE relue : informations du site utilisables librement si elles restent exactes et si la BCE est citée.")
 BOE_CHECK = dict(verified="2026-12-24", check="Page de la Banque d'Angleterre relue : téléchargement et affichage permis pour un usage personnel ou interne, non commercial.")
-NYFED_NOTICE = "The effective federal funds rate and target range are subject to the Terms of Use posted at newyorkfed.org. The New York Fed is not responsible for publication of these data by MACROFLOW, does not sanction or endorse any particular republication, and has no liability for your use."
-FEEDS = {"fed": "Réserve fédérale", "bls": "BLS", "ecb": "BCE", "boe": "Banque d'Angleterre"}
+NYFED_NOTICE = "The Effective Federal Funds Rate and target range data is subject to the Terms of Use posted at newyorkfed.org. The New York Fed is not responsible for publication of the Effective Federal Funds Rate and target range data by MACROFLOW, does not sanction or endorse any particular republication, and has no liability for your use."
+FEEDS = {"fed": "Réserve fédérale", "bls": "BLS", "ecb": "BCE", "boe": "Banque d'Angleterre", "boj": "Banque du Japon"}
 
 
 def feed_name(feed: str) -> str:
@@ -35,10 +37,10 @@ def feed_name(feed: str) -> str:
 
 # (libellé, thème, moyen gratuit, lien, série qui la rend disponible une fois importée)
 UNAVAILABLE = [("PCE et Core PCE", "inflation", "Import gratuit : fichier mensuel complet du BEA, ou son tableau 2.8.4 en CSV", "https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles", "BEA_DPCERG"), ("PIB réel annualisé", "activité", "Import gratuit : fichier trimestriel complet du BEA, ou son tableau 1.1.1 en CSV", "https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles", "BEA_A191RL"),
-               ("Production industrielle", "activité", "Téléchargez le fichier XML de la page G.17, puis importez-le ici", "https://www.federalreserve.gov/releases/g17/", "FED_IP.B50001.S"), ("Ventes au détail", "activité", "Import d'un fichier autorisé", "https://www.census.gov/retail/index.html", None),
-               ("ISM et PMI", "activité", "Données sous licence : aucun accès gratuit automatisé", "", None), ("Demandes d'allocations chômage", "emploi", "Import d'un fichier autorisé", "https://www.dol.gov/ui/data.pdf", None),
+               ("Production industrielle", "activité", "Téléchargez le fichier XML de la page G.17, puis importez-le ici", "https://www.federalreserve.gov/releases/g17/", "FED_IP.B50001.S"),
+               ("ISM et PMI", "activité", "Données sous licence : aucun accès gratuit automatisé", "", None), ("Demandes d'allocations chômage", "emploi", "Le site du ministère du Travail refuse les programmes : consultation par le lien, ou import CSV", "https://www.dol.gov/ui/data.pdf", None),
                ("Projections et dot plot du FOMC", "Fed", "Publiés en PDF et HTML : consultation par le lien", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", None), ("Dollar, indice large de la Fed", "dollar", "Téléchargez le fichier XML de la page H.10, puis importez-le ici", "https://www.federalreserve.gov/releases/h10/current/", "FED_JRXWTFB_N.B"),
-               ("Banque du Japon", "autres banques centrales", "Option : import CSV ou ICS de son calendrier public", "https://www.boj.or.jp/en/about/calendar/index.htm", None), ("Taux directeur de la Banque d'Angleterre", "autres banques centrales", "Sa base de données refuse les robots : consultation par le lien, ou import CSV", "https://www.bankofengland.co.uk/monetary-policy/the-interest-rate-bank-rate", None), ("Consensus des analystes", "calendrier", "Aucune source gratuite vérifiée ; saisie « estimation personnelle » possible", "", None)]
+               ("Taux directeur de la Banque d'Angleterre", "autres banques centrales", "Sa base de données refuse les robots : consultation par le lien, ou import CSV", "https://www.bankofengland.co.uk/monetary-policy/the-interest-rate-bank-rate", None), ("Consensus des analystes", "calendrier", "Aucune source gratuite vérifiée ; saisie « estimation personnelle » possible", "", None)]
 
 REGISTRY = [
     dict(id="bls_api", **BLS_CHECK, name="BLS · API publique v1", url="https://api.bls.gov/publicAPI/v1/timeseries/data/", mode="JSON sans inscription", cost=0, limit="25 requêtes par jour, 25 séries et 10 ans par requête", quota=(20, 86400), min_gap=3600, frequency="mensuelle, à la publication officielle",
@@ -53,6 +55,8 @@ REGISTRY = [
     dict(id="ecb_press", optional=True, **ECB_CHECK, name="BCE · communiqués, discours, entretiens", url="https://www.ecb.europa.eu/rss/press.html", mode="RSS", cost=0, limit="une requête par quart d'heure ici", quota=(96, 86400), min_gap=900, frequency="à la publication", rights="Usage libre ; citer la BCE.", docs="https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html", kind="PUBLICATION OFFICIELLE"),
     dict(id="ecb_rates", optional=True, **ECB_CHECK, name="BCE · taux de la facilité de dépôt", url="https://data-api.ecb.europa.eu/service/data/FM/D.U2.EUR.4F.KR.DFR.LEV?startPeriod={start}&format=csvdata&detail=dataonly", mode="CSV sans inscription", cost=0, limit="une requête par heure ici", quota=(24, 86400), min_gap=3600, frequency="quotidienne", rights="Usage libre ; citer la BCE.", docs="https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html", kind="QUOTIDIEN"),
     dict(id="boe_news", optional=True, **BOE_CHECK, name="Banque d'Angleterre · actualités et comptes rendus", url="https://www.bankofengland.co.uk/rss/news", mode="RSS", cost=0, limit="une requête par heure ici, rythme indiqué par le flux", quota=(24, 86400), min_gap=3600, frequency="à la publication", rights="Usage personnel non commercial ; citer la Banque d'Angleterre.", docs="https://www.bankofengland.co.uk/legal", kind="PUBLICATION OFFICIELLE"),
+    dict(id="boj_news", optional=True, **BOJ_CHECK, name="Banque du Japon · publications, comptes rendus, discours", url="https://www.boj.or.jp/en/rss/whatsnew.xml", mode="RSS", cost=0, limit="aucune limite chiffrée ; une requête par heure ici", quota=(24, 86400), min_gap=3600, frequency="à la publication", rights="Usage non commercial ; citer la Banque du Japon.", docs="https://www.boj.or.jp/en/about/copyright.htm", kind="PUBLICATION OFFICIELLE"),
+    dict(id="census_retail", **CEN_CHECK, name="Census · ventes au détail, estimation avancée", url="https://www.census.gov/econ_getzippedfile/?programCode=MARTS", mode="CSV zippé, sans inscription", cost=0, limit="aucune limite chiffrée ; deux requêtes par jour ici", quota=(4, 86400), min_gap=43200, frequency="mensuelle, vers le milieu du mois suivant", rights="Domaine public américain ; citer le Census.", docs="https://www.census.gov/about/policies/open-gov.html", kind="PUBLICATION OFFICIELLE"),
 ]
 LINKS = [("Calendrier BLS", "https://www.bls.gov/schedule/news_release/"), ("Calendrier BEA", "https://www.bea.gov/news/schedule"), ("Calendrier et communiqués du FOMC", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"), ("Fourchette cible et opérations de la Fed", "https://www.federalreserve.gov/monetarypolicy/openmarket.htm"),
          ("Cotations différées CME, consultation manuelle", "https://www.cmegroup.com/trading/about-all-delayed-quotes.html"), ("Horaires CME", "https://www.cmegroup.com/trading-hours.html")]
@@ -277,6 +281,9 @@ def sync(fetcher: Fetcher, store, years=6, only=None) -> list[dict]:
         d = series_since("nyfed_effr", "NYF_EFFR", decode_nyfed)
         return f"{sum(store.series_put(k, rows, NYFED[k][0], 'Fed de New York') for k, rows in d.items() if rows)} valeurs nouvelles ou révisées"
 
+    def census():
+        return f"{sum(store.series_put(k, [r for r in rows if int(r['period'][:4]) > datetime.now(NY).year - years - 1], CENSUS[k][0], 'Census') for k, rows in decode_census(fetcher.get('census_retail')[0]).items())} valeurs nouvelles ou révisées"
+
     def ecb():
         return f"{store.series_put('ECB_DFR', series_since('ecb_rates', 'ECB_DFR', decode_ecb), ECB['ECB_DFR'], 'BCE')} valeurs nouvelles ou révisées"
 
@@ -299,7 +306,7 @@ def sync(fetcher: Fetcher, store, years=6, only=None) -> list[dict]:
     step("ust_nominal", ust("nominal", "ust_nominal")); step("ust_real", ust("real", "ust_real"))
     step("fed_monetary", rss("fed_monetary")); step("fed_speeches", rss("fed_speeches"))
     step("bls_api", bls); step("bls_ics", ics); step("bls_rss", rss("bls_rss"))
-    step("nyfed_effr", nyfed); step("ecb_rates", ecb); step("ecb_press", rss("ecb_press")); step("boe_news", rss("boe_news"))
+    step("nyfed_effr", nyfed); step("ecb_rates", ecb); step("ecb_press", rss("ecb_press")); step("boe_news", rss("boe_news")); step("boj_news", rss("boj_news")); step("census_retail", census)
     return rep
 
 
@@ -308,5 +315,5 @@ def probe(fetcher: Fetcher, sid: str) -> int:
     y, today = str(datetime.now(NY).year), datetime.now(NY).date()
     key, url, decode = {"bls_api": ("CUSR0000SA0", BY_ID["bls_api"]["url"] + "CUSR0000SA0", decode_bls), "bls_ics": ("", None, decode_ics), "ust_nominal": (y, None, decode_treasury), "ust_real": (y, None, decode_treasury),
                         "nyfed_effr": ("test", BY_ID["nyfed_effr"]["url"].format(start=today - timedelta(15), end=today), lambda b: decode_nyfed(b)["NYF_EFFR"]),
-                        "ecb_rates": ("test", BY_ID["ecb_rates"]["url"].format(start=today - timedelta(15)), decode_ecb)}.get(sid, ("", None, decode_rss))
+                        "census_retail": ("", None, lambda b: decode_census(b)["CEN_RS"]), "ecb_rates": ("test", BY_ID["ecb_rates"]["url"].format(start=today - timedelta(15)), decode_ecb)}.get(sid, ("", None, decode_rss))
     return len(decode(fetcher.get(sid, key, url=url)[0]))

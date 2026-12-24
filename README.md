@@ -31,7 +31,7 @@ Linux et macOS : `./scripts/macroflow.sh`, avec les mêmes options.
 - **Analyser maintenant** : un clic, trois actifs, 5 et 30 minutes, trois scores sur 100 (hausse, baisse, range), expliqués indicateur par indicateur.
 - **Six indicateurs** : VWAP et ancrages, Volume Profile, CVD, Footprint, RVOL, ATR. Module GEX facultatif, désactivé par défaut.
 - **Bot simulé** : observation, assisté ou automatique ; scalping, day trading ou hybride ; risque commun aux trois actifs.
-- **Macro** : calendrier, surprises, réaction des marchés, suspension des entrées, sources publiques BLS, Fed, Fed de New York et Trésor ; BCE et Banque d'Angleterre en option.
+- **Macro** : calendrier, surprises, réaction des marchés, suspension des entrées, sources publiques BLS, Census, Fed, Fed de New York et Trésor ; BCE, Banque d'Angleterre et Banque du Japon en option.
 - **Replay et laboratoire** : pas à pas, retour arrière exact, comparaison des sorties, coûts, optimisation, test final scellé.
 - **Imports locaux** : CSV, Parquet, ICS, tableaux du BEA et fichiers XML de la Réserve fédérale, fichier lu en continu.
 

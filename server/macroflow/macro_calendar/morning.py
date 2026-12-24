@@ -11,7 +11,7 @@ MONTH = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "aoû
 HEAD = (("CUSR0000SA0", "mensuel", "% sur un mois", "CPI global CVS"), ("CUUR0000SA0", "annuel", "% sur un an", "CPI global non CVS"), ("CUSR0000SA0L1E", "mensuel", "% sur un mois", "CPI sous-jacent CVS"), ("CUUR0000SA0L1E", "annuel", "% sur un an", "CPI sous-jacent non CVS"),
         ("BEA_DPCERG", "annuel", "% sur un an", "PCE"), ("BEA_DPCCRG", "mensuel", "% sur un mois", "PCE sous-jacent"), ("BEA_DPCCRG", "annuel", "% sur un an", "PCE sous-jacent"),
         ("WPSFD4", "mensuel", "% sur un mois", "PPI, demande finale CVS"), ("CES0000000001", "variation", "milliers sur un mois", "Créations d'emplois non agricoles"), ("LNS14000000", "niveau", "%", "Taux de chômage"), ("CES0500000003", "mensuel", "% sur un mois", "Salaire horaire moyen"),
-        ("JTS000000000000000JOL", "niveau", "milliers", "Offres d'emploi JOLTS"), ("FED_IP.B50001.S", "mensuel", "% sur un mois", "Production industrielle CVS"), ("BEA_A191RL", "trimestre", "% en rythme annuel", "PIB réel"))
+        ("JTS000000000000000JOL", "niveau", "milliers", "Offres d'emploi JOLTS"), ("FED_IP.B50001.S", "mensuel", "% sur un mois", "Production industrielle CVS"), ("CEN_RS", "mensuel", "% sur un mois", "Ventes au détail CVS"), ("CEN_RSXA", "mensuel", "% sur un mois", "Ventes au détail hors automobile CVS"), ("BEA_A191RL", "trimestre", "% en rythme annuel", "PIB réel"))
 DAILY = (("UST2Y", "Rendement US 2 ans"), ("UST10Y", "Rendement US 10 ans"), ("TIPS10Y", "Rendement réel US 10 ans"))
 
 
@@ -72,7 +72,7 @@ def morning(common, cfgs: dict, now: int) -> dict:
         raw = {r["period"]: r for r in common.series_get(k)}
         if rows:
             x = rows[-1]
-            V.append({"text": f"{lab} : {fr(x['value'], 0 if unit.startswith('milliers') else 1, how != 'niveau')} {unit} " + (f"au {(int(x['period'][5:7]) + 2) // 3}e trimestre {x['period'][:4]}".replace("1e ", "1er ") if how == "trimestre" else f"en {period(x['period'])}"), "detail": [], "source": "BLS" if k in SERIES else "BEA, fichier importé" if k.startswith("BEA_") else "Réserve fédérale, fichier importé", "at": raw[x["period"]]["received"]})
+            V.append({"text": f"{lab} : {fr(x['value'], 0 if unit.startswith('milliers') else 1, how != 'niveau')} {unit} " + (f"au {(int(x['period'][5:7]) + 2) // 3}e trimestre {x['period'][:4]}".replace("1e ", "1er ") if how == "trimestre" else f"en {period(x['period'])}"), "detail": [], "source": "BLS" if k in SERIES else "Census" if k.startswith("CEN_") else "BEA, fichier importé" if k.startswith("BEA_") else "Réserve fédérale, fichier importé", "at": raw[x["period"]]["received"]})
     lo, hi, ef = (common.series_get(k) for k in ("NYF_TARGET_LOW", "NYF_TARGET_HIGH", "NYF_EFFR"))
     if lo and hi and ef and lo[-1]["period"] == hi[-1]["period"]:
         a, b, since = lo[-1]["value"], hi[-1]["value"], hi[-1]["period"]
@@ -92,7 +92,9 @@ def morning(common, cfgs: dict, now: int) -> dict:
         V.append({"text": f"Écart 10 ans moins 2 ans : {fr(c[-1]['value'], 0, True)} pb au {period(c[-1]['period'])}", "detail": [], "source": "Calcul local, Trésor US", "at": None})
     S.append({"title": "Dernières valeurs reçues", "lines": V})
     S.append({"title": "Révisions reçues depuis 35 jours", "lines": [{"text": f"{x['label']}, {period(x['period'])} : {fr(x['old'], 1)} puis {fr(x['value'], 1)}, soit {fr(x['value'] - x['old'], 1, True)}", "detail": [], "source": x["source"], "at": x["received"]} for x in common.series_revisions(now / 1e6 - 35 * 86400)[:8]]})
-    N = [n for n in common.news_recent(now - 3 * 86400 * 1_000_000)][:5]
+    N = common.news_recent(now - 3 * 86400 * 1_000_000)
+    us = [n for n in N if n["feed"].startswith(("fed", "bls"))]
+    N = us[:5] + [n for n in N if n not in us][:3]            # les banques en option ne masquent jamais un message américain
     S.append({"title": "Messages officiels des trois derniers jours", "lines": [{"text": n["title"], "detail": [], "source": feed_name(n["feed"]), "at": n["published"] / 1e6, "link": n["link"]} for n in N]})
     miss = ([] if cal else ["calendrier public"]) + ([] if any(common.series_get(k) for k in SERIES) else ["séries du BLS"]) + ([] if common.series_get("UST10Y") else ["taux du Trésor"]) + ([] if hi else ["fourchette cible de la Fed"]) + ([] if N else ["message officiel récent"])
     return {"generated": now, "day": str(day), "weekday": from_us(now, NY).weekday(), "sections": [s for s in S if s["lines"]], "missing": miss, "filter": next(iter(cfgs.values())).macro_filter}

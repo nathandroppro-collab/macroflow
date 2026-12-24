@@ -158,7 +158,7 @@ class CommonDB(DB):
         return [dict(zip(("id", "label", "source", "period", "old", "value", "received"), r)) for r in self.q(q, since)]
 
     def news_recent(self, since: int):
-        return [dict(zip(("feed", "title", "link", "published"), r)) for r in self.q("SELECT feed,title,link,published FROM news WHERE published>=? ORDER BY published DESC LIMIT 20", since)]
+        return [dict(zip(("feed", "title", "link", "published"), r)) for r in self.q("SELECT feed,title,link,published FROM news WHERE published>=? ORDER BY published DESC LIMIT 300", since)]
 
     def series_import(self, sid, d):
         self.q("INSERT OR REPLACE INTO series_meta VALUES(?,?,?,?,?)", sid, d["label"], d["theme"], d["unit"], d["source"])

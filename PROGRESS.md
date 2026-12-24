@@ -24,8 +24,9 @@ Dernière mise à jour : 24 décembre 2026. Pour reprendre, dites « Continue MA
 | 04 B | BLS, API réelle | ✅ | neuf séries, 633 valeurs reçues le 24/12/2026 en une requête ; `test_bls_en_une_requete` |
 | 04 B | Réserve fédérale, fichiers XML H.15, G.17, H.10 | ✅ | trois vrais fichiers importés le 24/12/2026 ; `test_fichier_xml_de_la_reserve_federale` |
 | 04 B | Fed de New York : fourchette cible et taux effectif des Fed Funds | ✅ | 1 498 jours reçus le 24/12/2026, identiques au fichier H.15 ; `test_97` |
-| 04 B | En option, éteintes au départ : BCE et Banque d'Angleterre | ✅ | reçues le 24/12/2026 ; `test_options_eteintes_puis_choisies` |
-| 04 B | Banque du Japon en option | 🔶 | site non joignable depuis l'environnement de développement ; calendrier importable en CSV ou ICS |
+| 04 B | Census : ventes au détail | ✅ | 83 mois reçus le 24/12/2026 ; `test_ventes_au_detail_du_census` |
+| 04 B | En option, éteintes au départ : BCE, Banque d'Angleterre et Banque du Japon | ✅ | reçues le 24/12/2026 ; `test_options_eteintes_puis_choisies` |
+| 04 B | Demandes d'allocations chômage | 🔶 | le site du ministère du Travail refuse les programmes (HTTP 403) ; import CSV disponible |
 | 04 B | BLS, RSS et calendrier ICS réels | 🔶 | refusés par le BLS sans contact (HTTP 403) ; contact facultatif prévu, import manuel disponible |
 | 04 B | BEA : fichiers complets et tableaux interactifs, PCE et PIB | ✅ | quatre vrais fichiers importés le 24/12/2026 ; `test_vrais_tableaux_du_bea`, `test_fichiers_complets_du_bea` |
 | 05 | Six indicateurs, ancrages, composite, HVN et LVN, divergences | ✅ | tests 1 à 6 ; `test_98`, `test_ancrages_evenement_et_pivot` |

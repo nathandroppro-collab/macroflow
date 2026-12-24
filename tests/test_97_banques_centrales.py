@@ -1,10 +1,10 @@
-"""Fourchette cible des Fed Funds et banques centrales en option. Formats des réponses réelles du 24/12/2026, valeurs inventées pour le test."""
-import json
+"""Fourchette cible des Fed Funds, ventes au détail et banques centrales en option. Formats des réponses réelles du 24/12/2026, valeurs inventées pour le test."""
+import io, json, zipfile
 import pytest
 from datetime import date, timedelta
 from macroflow.macro_releases import sources as MS
 
-OPT = {"ecb_press", "ecb_rates", "boe_news"}
+OPT = {"ecb_press", "ecb_rates", "boe_news", "boj_news"}
 row = lambda d, lo, hi, ef, **k: {"effectiveDate": d, "type": "EFFR", "percentRate": ef, "percentPercentile1": ef, "targetRateFrom": lo, "targetRateTo": hi, "volumeInBillions": 80, "revisionIndicator": "", **k}
 NYF = [row("2026-03-19", 1.25, 1.5, 1.33), row("2026-03-18", 1.5, 1.75, 1.58), row("2026-03-17", 1.5, 1.75, 1.57)]
 ECB = b"KEY,FREQ,REF_AREA,CURRENCY,PROVIDER_FM,INSTRUMENT_FM,PROVIDER_FM_ID,DATA_TYPE_FM,TIME_PERIOD,OBS_VALUE\r\nFM.D.U2.EUR.4F.KR.DFR.LEV,D,U2,EUR,4F,KR,DFR,LEV,2026-03-18,1.5\r\nFM.D.U2.EUR.4F.KR.DFR.LEV,D,U2,EUR,4F,KR,DFR,LEV,2026-03-17,1.75\r\nFM.D.U2.EUR.4F.KR.DFR.LEV,D,U2,EUR,4F,KR,DFR,LEV,2026-03-19,\r\n"
@@ -29,16 +29,16 @@ def test_fourchette_cible_decodee_et_verifiee():
 
 
 def test_options_eteintes_puis_choisies(tmp_path):
-    """Éteintes par défaut, la BCE et la Banque d'Angleterre ne sont jamais contactées. Allumées, elles le sont une fois par rythme autorisé."""
+    """Éteintes par défaut, la BCE, la Banque d'Angleterre et la Banque du Japon ne sont jamais contactées. Allumées, elles le sont une fois par rythme autorisé."""
     from macroflow.storage.db import CommonDB
     calls, db = [], CommonDB(tmp_path / "c.sqlite"); f = fetcher(tmp_path / "s", calls)
     r = MS.sync(f, db, only={"nyfed_effr", *OPT}); assert [x["id"] for x in r] == ["nyfed_effr"] and r[0]["ok"] and len(calls) == 1
     for sid in OPT:
         with pytest.raises(MS.SourceError, match="activez-la"):
             f.get(sid)
-    f.enabled = set(OPT); r = MS.sync(f, db, only=OPT); assert {x["id"] for x in r} == OPT and all(x["ok"] for x in r) and len(calls) == 4
-    assert {MS.feed_name(n["feed"]) for n in db.news()} == {"BCE", "Banque d'Angleterre"} and all(n["published"] for n in db.news()) and db.series_get("ECB_DFR")[-1]["value"] == 1.5
-    MS.sync(f, db, only=OPT); f.enabled = set(); MS.sync(f, db, only=OPT); assert len(calls) == 4 and all(h["User-Agent"] == "macroflow-local/2.3" for _, h in calls)
+    f.enabled = set(OPT); r = MS.sync(f, db, only=OPT); assert {x["id"] for x in r} == OPT and all(x["ok"] for x in r) and len(calls) == 5
+    assert {MS.feed_name(n["feed"]) for n in db.news()} == {"BCE", "Banque d'Angleterre", "Banque du Japon"} and all(n["published"] for n in db.news()) and db.series_get("ECB_DFR")[-1]["value"] == 1.5
+    MS.sync(f, db, only=OPT); f.enabled = set(); MS.sync(f, db, only=OPT); assert len(calls) == 5 and all(h["User-Agent"] == "macroflow-local/2.3" for _, h in calls)
     assert {x["id"]: (x["optional"], x["enabled"]) for x in f.status()} == {x["id"]: (x["id"] in OPT, x["id"] not in OPT) for x in MS.REGISTRY}
 
 
@@ -64,3 +64,47 @@ def test_fourchette_et_options_dans_l_application(client):
     a = {x["id"]: x for x in s["available"]}; assert a["NYF_TARGET_HIGH"]["source"] == "Fed de New York" and a["NYF_TARGET_HIGH"]["theme"] == "Fed" and "newyorkfed.org" in s["notice"] and [r["value"] for r in s["data"]["NYF_TARGET_LOW"]] == [1.5, 1.5, 1.25]
     m = client.get("/macro/morning").json(); L = [l for x in m["sections"] for l in x["lines"] if "Fourchette" in l["text"]]
     assert L[0]["text"] == "Fourchette cible des Fed Funds : 1,25 à 1,50 % au 19/03/2026, en vigueur depuis le 19/03/2026 ; taux effectif 1,33 % au 19/03/2026" and L[0]["source"] == "Fed de New York" and "fourchette cible de la Fed" not in m["missing"]
+
+
+# --- Ventes au détail -----------------------------------------------------------------------------------------------------
+def marts(levels, change=None, head="CATEGORIES", val="val", fill="NA"):
+    """Archive au format du Census, valeurs inventées. levels : {catégorie: [non CVS…], [CVS…]} de septembre à décembre 2025."""
+    C = {"44X72": 1, "44Y72": 2, "44W72": 4}; M = ["Sep-2025", "Oct-2025", "Nov-2025", "Dec-2025"]; L = [head, "cat_idx,cat_code,cat_desc,cat_indent"] + [f'{i},{c},"{c}: Retail, x",0' for c, i in C.items()]
+    L += ["", "", "DATA TYPES", "dt_idx,dt_code,dt_desc,dt_unit", '1,SM,"Sales - Monthly",MLN$', '2,MPCSM,"Sales - Monthly Percent Change",PCT', "", "", "ERROR TYPES", "et_idx,err_code,err_desc,err_unit", '1,E_SM,"CV",PCT', "", "", "GEO LEVELS", "geo_idx,geo_code,geo_desc", '1,US,"U.S. Total"', "", "",
+          "TIME PERIODS", "per_idx,per_name"] + [f"{i},{m}" for i, m in enumerate(M, 405)] + ["", "", "NOTES", '"Texte, avec une virgule."', "", "", "DATA UPDATED ON", "Wednesday, 16-Dec-26 07:30:39 EST", "", "", "DATA", f"per_idx,cat_idx,dt_idx,et_idx,geo_idx,is_adj,{val}"]
+    for c, i in C.items():
+        for adj, v in enumerate(levels):
+            L += [f"{405 + k},{i},1,0,1,{adj},{x if x is not None else fill}" for k, x in enumerate(v)] + [f"{405 + k},{i},2,0,1,{adj},{round(100 * (b / a - 1), 1) if change is None else change}" for k, (a, b) in enumerate(zip(v, v[1:]), 1) if a and b]
+    L += ["405,1,0,1,1,1,9.9"]; b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("MARTS-mf.csv", "\r\n".join(L)); z.writestr("README", "x")
+    return b.getvalue()
+
+
+def test_ventes_au_detail_du_census():
+    """Niveaux CVS et non CVS lus par leurs codes, valeur absente jamais remplacée. Variations publiées incohérentes, colonnes changées ou archive illisible : rien n'est importé."""
+    d = MS.decode_census(marts(([900, 950, 1000, None], [1000, 1010, 1005, 1025])))
+    assert [(r["period"], r["value"]) for r in d["CEN_RS"]] == [("2025-09", 1000), ("2025-10", 1010), ("2025-11", 1005), ("2025-12", 1025)] and [r["period"] for r in d["CEN_RSN"]] == ["2025-09", "2025-10", "2025-11"] and set(d) == set(MS.CENSUS)
+    ok = ([900, 950, 1000, 1010], [1000, 1010, 1005, 1025])
+    for raw, why in ((marts(ok, change=7.0), "incohérentes"), (marts(ok, head="SECTORS"), "structure"), (b"<html>", "illisible"), (marts(ok).replace(b"MARTS-mf.csv", b"MARTS-mf.xls"), "inattendu")):
+        with pytest.raises(MS.SourceError, match=why):
+            MS.decode_census(raw)
+
+
+def test_ventes_au_detail_dans_l_application(client):
+    """Une requête, série affichée avec son unité et sa source, variation mensuelle calculée, résumé du matin ; une annonce « ventes au détail » reçoit le chiffre du mois."""
+    from macroflow.api.app import RELEASE
+    from macroflow.macro_releases.sources import classify
+    hub = client.app.state.hub; calls = []; hub.fetch.transport = lambda u, h, b=None: calls.append(u) or (200, {}, marts(([900, 950, 1000, 1010], [1000, 1010, 1005, 1025])))
+    r = MS.sync(hub.fetch, hub.common, only={"census_retail"}, years=20); assert r[0]["ok"] and r[0]["message"].startswith("16 ") and len(calls) == 1 and "programCode=MARTS" in calls[0]
+    s = client.get("/macro/series?ids=CEN_RS&how=mensuel").json(); a = {x["id"]: x for x in s["available"]}["CEN_RS"]; assert (a["unit"], a["source"], a["theme"], a["sa"]) == ("millions USD", "Census", "activité", True) and s["data"]["CEN_RS"][-1] == {"period": "2025-12", "value": 1.99}
+    assert not any("Ventes au détail" in x["label"] for x in s["unavailable"]) and RELEASE[classify("Advance Monthly Sales for Retail and Food Services, retail sales")[0]] == ("CEN_RS", "mensuel", 1)
+    L = [l for x in client.get("/macro/morning").json()["sections"] for l in x["lines"]]; assert any(l["text"] == "Ventes au détail CVS : +2,0 % sur un mois en décembre 2025" and l["source"] == "Census" for l in L)
+
+
+def test_messages_americains_prioritaires(client):
+    """Une banque en option très bavarde ne chasse jamais un message de la Réserve fédérale du résumé."""
+    import time
+    db = client.app.state.hub.common; t = int(time.time() * 1e6); N = lambda i, d: {"id": str(i), "title": f"m{i}", "link": "https://x", "published": t - d * 60_000_000, "summary": ""}
+    db.news_put("boj_news", [N(i, i) for i in range(40)]); db.news_put("fed_monetary", [N(100 + i, 600 + i) for i in range(7)])
+    L = next(x for x in client.get("/macro/morning").json()["sections"] if x["title"].startswith("Messages"))["lines"]; assert [l["source"] for l in L] == ["Réserve fédérale"] * 5 + ["Banque du Japon"] * 3

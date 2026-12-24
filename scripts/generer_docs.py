@@ -42,14 +42,14 @@ def parametres():
 
 def sources():
     from macroflow.macro_releases.sources import REGISTRY, UNAVAILABLE, LINKS, ALLOWED, NYFED_NOTICE
-    from macroflow.economic_series.series import SERIES, TREASURY, FED, BEA, NYFED, ECB
+    from macroflow.economic_series.series import SERIES, TREASURY, FED, BEA, NYFED, ECB, CENSUS
     L = ["# Inventaire des sources gratuites", "", HEAD, "Aucune source ne demande de compte, de clé ou de moyen de paiement. Aucune n'est contactée sans votre action : bouton « Synchroniser les sources gratuites », « Tester » ou rafraîchissement automatique que vous activez.", "",
          f"Domaines autorisés dans le code, et aucun autre : {', '.join(f'`{d}`' for d in sorted(ALLOWED))}.", "", "## Sources interrogeables", ""]
     for r in REGISTRY:
         L += [f"### {r['name']}", "", *(["- **En option, éteinte par défaut** : à activer dans « Sources et latence »."] if r.get("optional") else []), f"- Adresse : `{r['url']}`", f"- Accès : {r['mode']}. Coût : {r['cost']} €", f"- Limites : {r['limit']}. Quota appliqué ici : {r['quota'][0]} requêtes par jour, {r['min_gap'] // 60} minutes au moins entre deux requêtes identiques", f"- Fréquence officielle : {r['frequency']}. Statut affiché : {r['kind']}",
               f"- Droits : {r['rights']}", f"- Vérification des conditions : {r['verified'] or 'NON RELUE directement'}. {r['check']}", f"- Conditions : {r['docs']}", ""]
     L += ["## Séries récupérées", "", "| Série | Libellé | Thème | Unité publiée | Rythme | Corrigée des variations saisonnières |", "|---|---|---|---|---|---|"]
-    L += [f"| `{k}` | {v[0]} | {v[1]} | {v[2]} | {v[3]} | {'oui' if v[4] else 'non'} |" for k, v in SERIES.items()] + [f"| `{k}` | {v[0]} | {v[1]} | % | quotidien | sans objet |" for k, v in TREASURY.items()] + [f"| `{k}` | {v[0]} | Fed | % | quotidien | sans objet |" for k, v in NYFED.items()] + [f"| `{k}` | {v} (option) | autres banques centrales | % | quotidien | sans objet |" for k, v in ECB.items()]
+    L += [f"| `{k}` | {v[0]} | {v[1]} | {v[2]} | {v[3]} | {'oui' if v[4] else 'non'} |" for k, v in SERIES.items()] + [f"| `{k}` | {v[0]} | {v[1]} | % | quotidien | sans objet |" for k, v in TREASURY.items()] + [f"| `{k}` | {v[0]} | Fed | % | quotidien | sans objet |" for k, v in NYFED.items()] + [f"| `{k}` | {v[0]} | activité | millions USD | mensuel | {'oui' if v[2] else 'non'} |" for k, v in CENSUS.items()] + [f"| `{k}` | {v} (option) | autres banques centrales | % | quotidien | sans objet |" for k, v in ECB.items()]
     L += ["", f"Mention demandée par la Fed de New York, affichée sous ses courbes : « {NYFED_NOTICE} »"]
     L += ["", "Un indice de niveau n'est jamais présenté comme un taux : les variations mensuelle et annuelle sont calculées à la demande et étiquetées. Grandeurs dérivées : écart 10 ans moins 2 ans en points de base, compensation d'inflation approchée (10 ans nominal moins 10 ans réel, à même date).", "",
           "## Séries sans accès automatique gratuit", "", "| Série | Solution prévue | Lien |", "|---|---|---|"] + [f"| {a} | {c} | {d or '—'} |" for a, _, c, d, _ in UNAVAILABLE]

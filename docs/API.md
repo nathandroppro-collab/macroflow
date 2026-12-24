@@ -297,7 +297,7 @@ Paramètres : `auto_min` (entier ou nul), `run` (booléen)
   
 Corps : [ContactIn](#contactin)
 
-**POST /macro/sources/{sid}/enable** : Active ou désactive une source en option (BCE, Banque d'Angleterre). Désactivée, elle n'est plus jamais contactée ; les données reçues restent.
+**POST /macro/sources/{sid}/enable** : Active ou désactive une source en option (BCE, Banque d'Angleterre, Banque du Japon). Désactivée, elle n'est plus jamais contactée ; les données reçues restent.
   
 Paramètres : `sid` (texte, obligatoire), `on` (booléen)
 
@@ -559,11 +559,11 @@ Réponse 200 :
 {
  "name": "MACROFLOW",
  "version": "2.3.0",
- "pid": 29163,
+ "pid": 18449,
  "status": "ok",
  "uptime_s": 5,
- "memory_mb": 313,
- "cpu_s": 6.53,
+ "memory_mb": 312,
+ "cpu_s": 5.21,
  "python": "3.12.3",
  "os": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
  "cpu": 4,
@@ -581,7 +581,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-8d26e5",
+ "run": "demo-demo-f3e3c2",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -677,11 +677,11 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-243ebf8841"
+ "id": "A-2a4462f5e1"
 }
 ```
 
-### GET /analyses/A-243ebf8841
+### GET /analyses/A-2a4462f5e1
 
 Lecture du résultat.
 
@@ -689,7 +689,7 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-243ebf8841",
+ "id": "A-2a4462f5e1",
  "status": "terminée",
  "stage": 3,
  "stages": [
@@ -697,7 +697,7 @@ Réponse 200 :
   "… 3 autres"
  ],
  "mode": "demo",
- "run": "demo-demo-8d26e5",
+ "run": "demo-demo-f3e3c2",
  "t_ref": 1773756000100001,
  "badge": {
   "text": "DÉMO FICTIVE",
@@ -708,7 +708,7 @@ Réponse 200 :
  "model_config": "1d381b446f3f",
  "score_version": "A4-1",
  "include_gex": false,
- "first_ms": 4.2159,
+ "first_ms": 3.4406,
  "…": "6 autres champs"
 }
 ```
@@ -761,7 +761,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-8d26e5",
+ "run": "demo-demo-f3e3c2",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -796,7 +796,7 @@ Réponse 200 :
 ```json
 [
  {
-  "order_id": "O:demo-demo-8d26e5:MES:A:L:1773756120:E",
+  "order_id": "O:demo-demo-f3e3c2:MES:A:L:1773756120:E",
   "inst": "MES",
   "role": "entry",
   "side": 1,
@@ -808,7 +808,7 @@ Réponse 200 :
   "t_active": 1773756240250000,
   "t_expire": 1773756360000000,
   "trade_id": null,
-  "intent_id": "I:demo-demo-8d26e5:MES:A:L:1773756120",
+  "intent_id": "I:demo-demo-f3e3c2:MES:A:L:1773756120",
   "status": "accepté",
   "…": "5 autres champs"
  }
@@ -822,7 +822,7 @@ Réponse 200 :
 ```json
 [
  {
-  "signal_id": "demo-demo-8d26e5:MES:A:L:1773756120",
+  "signal_id": "demo-demo-f3e3c2:MES:A:L:1773756120",
   "inst": "MES",
   "strat": "A",
   "side": 1,
@@ -849,7 +849,7 @@ Requête :
 
 ```json
 {
- "token": "81e3048ae26b4e6dae003aad6ec9e54e.csv",
+ "token": "e09bee9f927e4599ba449a1793833636.csv",
  "kind": "trades",
  "mapping": {
   "event_time_utc": "event_time_utc",
@@ -907,9 +907,9 @@ Réponse 200 :
   }
  },
  "dataset": {
-  "id": "petit-jeu-4d7ada",
+  "id": "petit-jeu-3776ff",
   "name": "petit jeu",
-  "created": 1798115959.1499,
+  "created": 1798118713.9991,
   "files": {
    "trades": [
     {
@@ -936,7 +936,7 @@ Réponse 200 :
   "signed_by_source": true,
   "sequence_contiguous": false,
   "fictive": true,
-  "provenance": "6ec9e54e.csv",
+  "provenance": "93833636.csv",
   "level": "B",
   "capabilities": {
    "MES": {
@@ -1063,7 +1063,7 @@ Réponse 200 :
    "source": "petit jeu · Exemple MACROFLOW",
    "status": "DÉMO",
    "detail": "niveau B, droits déclarés",
-   "received": 1798115959.1499
+   "received": 1798118713.9991
   }
  ],
  "macro": [
@@ -1078,7 +1078,7 @@ Réponse 200 :
    "cost": 0,
    "…": "17 autres champs"
   },
-  "… 10 autres"
+  "… 12 autres"
  ],
  "contact": "",
  "sync": {
@@ -1089,14 +1089,14 @@ Réponse 200 :
  },
  "allowed_domains": [
   "api.bls.gov",
-  "… 7 autres"
+  "… 9 autres"
  ],
  "contacted": [],
  "datasets": [
   {
-   "id": "petit-jeu-4d7ada",
+   "id": "petit-jeu-3776ff",
    "name": "petit jeu",
-   "created": 1798115959.1499,
+   "created": 1798118713.9991,
    "files": {
     "trades": [
      {

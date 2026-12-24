@@ -64,9 +64,9 @@
 | « Quota local de … requêtes atteint » | MACROFLOW s'arrête avant la limite de la source | Même réponse. Aucune bascule payante n'existe |
 | « Le site du BLS refuse les programmes sans contact identifiable » | Règle du BLS contre les robots anonymes | Importez le calendrier ICS à la main, ou saisissez un contact facultatif dans **Sources et latence** |
 | « l'accès gratuit sans clé n'est plus accordé. Source arrêtée » | La source a répondu 401, 402, 403 ou 451. Un proxy d'entreprise peut aussi causer un 403 | Vérifiez la page de la source, puis **Réactiver**, ou passez par un import |
-| « Source en option : activez-la d'abord » | BCE et Banque d'Angleterre sont éteintes au départ | Cochez **Activer** dans **Sources et latence** |
+| « Source en option : activez-la d'abord » | BCE, Banque d'Angleterre et Banque du Japon sont éteintes au départ | Cochez **Activer** dans **Sources et latence** |
 | « heure de publication inconnue » | Seule la date de l'annonce est connue | Vérifiez l'heure sur le site officiel, puis **Lever après vérification**, ou attendez la réception |
-| « fourchette incohérente » | Réponse de la Fed de New York contradictoire | Rien n'est enregistré. Réessayez plus tard |
+| « fourchette incohérente », « variations incohérentes » ou « structure du fichier modifiée » | Réponse de la Fed de New York ou du Census contradictoire, ou format changé | Rien n'est enregistré. Réessayez plus tard. Si cela dure, importez la série en CSV |
 | Source « HORS LIGNE » | Réseau coupé ou site indisponible | Le reste de l'application continue. L'attente entre deux essais s'allonge |
 
 ## Signaler un problème

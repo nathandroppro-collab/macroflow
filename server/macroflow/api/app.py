@@ -40,7 +40,7 @@ Inst = Literal["MES", "MNQ", "MGC"]
 
 
 # famille -> (série BLS, transformation affichée, facteur vers l'unité de l'annonce)
-RELEASE = {"CPI": ("CUSR0000SA0", "mensuel", 1), "PPI": ("WPSFD4", "mensuel", 1), "NFP": ("CES0000000001", "variation", 1000), "JOLTS": ("JTS000000000000000JOL", "niveau", 1000)}
+RELEASE = {"CPI": ("CUSR0000SA0", "mensuel", 1), "PPI": ("WPSFD4", "mensuel", 1), "NFP": ("CES0000000001", "variation", 1000), "JOLTS": ("JTS000000000000000JOL", "niveau", 1000), "RETAIL": ("CEN_RS", "mensuel", 1)}
 
 
 class M(BaseModel):
@@ -967,6 +967,7 @@ def create_app(var: Path | None = None) -> FastAPI:
         meta = {k: {"label": v[0], "theme": v[1], "unit": v[2], "freq": v[3], "sa": v[4], "source": "BLS", "link": f"https://data.bls.gov/timeseries/{k}"} for k, v in MS.SERIES.items()}
         meta |= {k: {"label": v[0], "theme": v[1], "unit": "%", "freq": "quotidien", "sa": None, "source": "Trésor US", "link": "https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics"} for k, v in MS.TREASURY.items()}
         meta |= {k: {"label": v[0], "theme": "Fed", "unit": "%", "freq": "quotidien", "sa": None, "source": "Fed de New York", "link": "https://www.newyorkfed.org/markets/reference-rates/effr"} for k, v in MS.NYFED.items()}
+        meta |= {k: {"label": v[0], "theme": "activité", "unit": "millions USD", "freq": "mensuel", "sa": v[2], "source": "Census", "link": "https://www.census.gov/retail/index.html"} for k, v in MS.CENSUS.items()}
         have = {x["id"] for x in L}
         meta |= {k: {"label": v, "theme": "autres banques centrales", "unit": "%", "freq": "quotidien", "sa": None, "source": "BCE", "link": "https://data.ecb.europa.eu/data/datasets/FM/FM.D.U2.EUR.4F.KR.DFR.LEV"} for k, v in MS.ECB.items() if k in have or "ecb_rates" in hub.fetch.enabled}
         meta |= hub.common.series_meta()
@@ -977,7 +978,7 @@ def create_app(var: Path | None = None) -> FastAPI:
             if "BEA_" + k in meta:
                 meta["BEA_" + k] |= {"freq": v[3], "sa": True, "link": "https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles"}
         stale = {k: x["stale"] for k, x in zip([y["id"] for y in hub.fetch.status()], hub.fetch.status())}
-        old = {"BLS": stale["bls_api"], "Trésor US": stale["ust_nominal"], "Fed de New York": stale["nyfed_effr"], "BCE": stale["ecb_rates"]}
+        old = {"BLS": stale["bls_api"], "Trésor US": stale["ust_nominal"], "Fed de New York": stale["nyfed_effr"], "BCE": stale["ecb_rates"], "Census": stale["census_retail"]}
         out, applied = {}, {}
         for i in filter(None, ids.split(",")):
             if i in ("SPREAD_10_2", "BREAKEVEN_10"):
@@ -1013,7 +1014,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.post("/macro/sources/{sid}/enable")
     def macro_enable(sid: str, on: bool = True):
-        """Active ou désactive une source en option (BCE, Banque d'Angleterre). Désactivée, elle n'est plus jamais contactée ; les données reçues restent."""
+        """Active ou désactive une source en option (BCE, Banque d'Angleterre, Banque du Japon). Désactivée, elle n'est plus jamais contactée ; les données reçues restent."""
         if not MS.BY_ID[sid].get("optional"):
             raise HTTPException(422, "Cette source n'est pas une option")
         hub.fetch.enabled = hub.fetch.enabled | {sid} if on else hub.fetch.enabled - {sid}
