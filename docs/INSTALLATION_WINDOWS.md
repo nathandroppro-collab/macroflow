@@ -78,8 +78,10 @@ npx playwright install chromium
 
 | Élément | Vérification |
 |---|---|
-| `MACROFLOW.cmd`, serveur, tests Python | exécutés avec Python 3.12.10 pour Windows et les paquets Windows, sous **Wine 9.0** (couche de compatibilité Windows sur Linux), dans un dossier avec espace |
-| Scripts `.ps1` | exécutés avec **PowerShell 7.7 sous Linux** : installation, démarrage, second démarrage, arrêt, réinitialisation |
+| `MACROFLOW.cmd` : installation, démarrage, `--stop` | exécuté depuis l'archive avec Python 3.12.10 pour Windows et les paquets Windows, sous **Wine 9.0** (couche de compatibilité Windows sur Linux), dans un dossier avec espace et accent |
+| Suite Python sur cette version Windows | 95 tests réussis, 0 échec |
+| Trois parcours dans un navigateur contre ce serveur Windows | 39 contrôles réussis |
+| Scripts `.ps1` | exécutés avec **PowerShell 7.7 sous Linux** : installation, démarrage, second démarrage, arrêt, réinitialisation, tests |
 | Un PC Windows 10 ou 11 réel, Windows PowerShell 5.1 | **non essayés** : aucun n'était disponible |
 
 En cas de message inattendu, voyez [ERREURS.md](ERREURS.md).

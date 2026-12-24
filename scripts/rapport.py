@@ -66,7 +66,7 @@ def main():
     n = lambda s: sum(r[0] for r in R.values() if r[2] == s)
     label = o.etiquette or f"{platform.system()} {platform.release()}"
     E = json.loads(HIST.read_text("utf-8")) if HIST.exists() else []
-    E = [e for e in E if e["ou"] != label] + [{"ou": label, "date": time.strftime("%d/%m/%Y %H:%M"), "python": platform.python_version() if not o.junit else o.python, "reussis": n("réussi"), "echecs": n("échec"), "non_executes": n("non exécuté"), "secondes": round(sec), "externe": bool(o.junit), "tests": {k: v[2] for k, v in R.items()}}]
+    E = [e for e in E if e["ou"] != label] + [{"ou": label, "date": time.strftime("%d/%m/%Y %H:%M"), "python": platform.python_version() if not o.junit else o.python, "reussis": n("réussi"), "echecs": n("échec"), "non_executes": n("non exécuté"), "secondes": round(sec), "externe": bool(o.junit), "motifs": sorted({r[3] for r in R.values() if r[2] == "non exécuté"}), "tests": {k: v[2] for k, v in R.items()}}]
     HIST.write_text(json.dumps(E, ensure_ascii=False, indent=1) + "\n", "utf-8")
     if o.junit:
         return print(f"{label} : {n('réussi')} réussis, {n('échec')} échecs, {n('non exécuté')} non exécutés. Relancez sans --junit pour réécrire le rapport.")
@@ -77,7 +77,7 @@ def main():
     L = ["# Rapport de validation", "", "> Écrit par `python scripts/rapport.py` à partir d'une exécution réelle. Un échec ou un test non exécuté y figure tel quel.", "", f"MACROFLOW, {time.strftime('%d/%m/%Y %H:%M')}. {os.cpu_count()} cœurs, {platform.machine()}, {label}, Python {platform.python_version()}. Durée : {round(sec)} s.", "",
          f"**{n('réussi')} tests réussis, {n('échec')} en échec, {n('non exécuté')} non exécutés.**", "", "## Exécutions", "", "| Système | Date | Python | Réussis | Échecs | Non exécutés |", "|---|---|---|---|---|---|"]
     L += [f"| {e['ou']} | {e['date']} | {e['python']} | {e['reussis']} | {e['echecs']} | {e['non_executes']} |" for e in E]
-    L += ["", "## Les 40 assertions obligatoires", "", "| N° | Ce qui est vérifié | Test | Durée s | Résultat |", "|---|---|---|---|---|"]
+    L += [""] + [f"Non exécutés, {e['ou']} : {m.rstrip('.')}." for e in E for m in e.get("motifs", [])] + ["", "## Les 40 assertions obligatoires", "", "| N° | Ce qui est vérifié | Test | Durée s | Résultat |", "|---|---|---|---|---|"]
     ok40 = 0
     for i, txt in ASSERTIONS.items():
         T = [k for k in R if num(k) == i]
