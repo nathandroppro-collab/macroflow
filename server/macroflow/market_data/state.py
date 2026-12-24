@@ -235,7 +235,7 @@ class InstrumentState:
 
     def missing(self, a, b, t):
         """Messages a à b absents, constatés à l'instant t : les minutes touchées sont incomplètes tant qu'ils manquent."""
-        self.lost.update(range(a, min(b, a + 200_000) + 1))
+        self.lost.update(range(a, b + 1) if b - a < 200_000 else (-1,))      # trou géant, ou numérotation repartie : jamais « réparé », il faut une resynchronisation ou une nouvelle séance
         self.incomplete(min(max(self.last_evt, self.q_evt or 0) or t, t), t)
         self.seq_gap = True
 

@@ -33,6 +33,7 @@ def test_trou_de_sequence_repare_ou_non():
         from macroflow.analysis.scanner import components
         assert any("messages manquants" in x for x in components(st, 30)["missing"]) is not late
     e._control("MES", st, "resync"); assert st.status == "ok"
+    ev(900_000, 200 * SEC); assert st.status == "gap" and st.lost == {-1}; ev(400_000, 201 * SEC); assert st.status == "gap" and st.issues["séquence hors ordre"]          # trou géant : jamais déclaré réparé
 
 
 def test_references_du_rvol_sans_creneau_incomplet():
