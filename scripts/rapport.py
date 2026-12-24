@@ -51,6 +51,7 @@ def main():
     a = argparse.ArgumentParser(description="Rapport de validation")
     a.add_argument("--junit", help="résultats pytest déjà produits, au format JUnit")
     a.add_argument("--etiquette", default="", help="nom de la machine ou du système, tel qu'il figurera au rapport")
+    a.add_argument("--python", default="N/D", help="version de Python de cette exécution, avec --junit")
     o = a.parse_args()
     t = time.time()
     code = 0
@@ -65,7 +66,7 @@ def main():
     n = lambda s: sum(r[0] for r in R.values() if r[2] == s)
     label = o.etiquette or f"{platform.system()} {platform.release()}"
     E = json.loads(HIST.read_text("utf-8")) if HIST.exists() else []
-    E = [e for e in E if e["ou"] != label] + [{"ou": label, "date": time.strftime("%d/%m/%Y %H:%M"), "python": platform.python_version() if not o.junit else "3.12", "reussis": n("réussi"), "echecs": n("échec"), "non_executes": n("non exécuté"), "secondes": round(sec), "externe": bool(o.junit), "tests": {k: v[2] for k, v in R.items()}}]
+    E = [e for e in E if e["ou"] != label] + [{"ou": label, "date": time.strftime("%d/%m/%Y %H:%M"), "python": platform.python_version() if not o.junit else o.python, "reussis": n("réussi"), "echecs": n("échec"), "non_executes": n("non exécuté"), "secondes": round(sec), "externe": bool(o.junit), "tests": {k: v[2] for k, v in R.items()}}]
     HIST.write_text(json.dumps(E, ensure_ascii=False, indent=1) + "\n", "utf-8")
     if o.junit:
         return print(f"{label} : {n('réussi')} réussis, {n('échec')} échecs, {n('non exécuté')} non exécutés. Relancez sans --junit pour réécrire le rapport.")

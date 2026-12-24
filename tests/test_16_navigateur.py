@@ -21,7 +21,7 @@ def browse(tmp_path, script, *args, minimum):
             except OSError:
                 time.sleep(.1)
         out = os.environ.get("MACROFLOW_CAPTURES", "")
-        r = subprocess.run([node, script, f"http://127.0.0.1:{port}", *args, *([out] if out else [])], cwd=ROOT / "tests" / "e2e", capture_output=True, text=True, timeout=170)
+        r = subprocess.run([node, script, f"http://127.0.0.1:{port}", *args, *([out] if out else [])], cwd=ROOT / "tests" / "e2e", capture_output=True, text=True, encoding="utf-8", timeout=170, env={**os.environ, "LANG": os.environ.get("LANG") or "C.UTF-8"})      # sans langue définie, Chromium ne lit pas un chemin accentué
         print(r.stdout, r.stderr)
         assert r.returncode == 0, r.stdout + r.stderr
         assert r.stdout.count("ok  ") >= minimum
