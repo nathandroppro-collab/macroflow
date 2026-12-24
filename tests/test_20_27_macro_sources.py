@@ -225,7 +225,9 @@ def test_27_audit_dependances_domaines_couts():
     txt = {p: p.read_text("utf-8", "replace") for p in src}
     hosts = {h for t in txt.values() for h in re.findall(r"https?://([a-z0-9.\-]+)", t)}
     info = {"www.bea.gov", "apps.bea.gov", "data.bls.gov", "www.census.gov", "www.dol.gov", "www.cmegroup.com", "www.newyorkfed.org", "data.ecb.europa.eu", "www.boj.or.jp", "www.w3.org", "schemas.microsoft.com", "127.0.0.1", "www.python.org", "nodejs.org", "pypi.org"}      # liens de consultation, espaces de noms XML et index des paquets libres
-    assert hosts <= MS.ALLOWED | info, hosts - MS.ALLOWED - info
+    web = {"cdn.jsdelivr.net", "files.pythonhosted.org", "github.com", "docs.python.org", "www.sqlite.org"}      # assemblage de la version navigateur, à la demande et sous empreinte SHA-256 ; lien d'installation
+    assert hosts <= MS.ALLOWED | info | web, hosts - MS.ALLOWED - info - web
+    assert not [str(p) for p, t in txt.items() if p.name != "page_navigateur.py" and re.search("|".join(web - {"github.com"}), t)] and not [str(p) for p, t in txt.items() if "server" in p.parts and "github.com" in t]
     paid = re.compile(r"\b(stripe|paypal|databento|polygon\.io|ibkr|ib_insync|tradovate|rithmic|openai|anthropic|alpaca|quandl|sentry|segment\.io)\b", re.I)
     assert not [(str(p), paid.search(t).group()) for p, t in txt.items() if paid.search(t)]
     assert not [str(p) for p, t in txt.items() if re.search(r"(api[_-]?key|secret|password)\s*[=:]\s*[\"'][^\"']+[\"']", t, re.I)]
