@@ -1,0 +1,13 @@
+series_id,label,theme,unit,period,value,source
+DEMO_PCE,PCE mensuel (FICTIF),inflation,%,2025-01,0.3,Exemple MACROFLOW
+DEMO_PCE,PCE mensuel (FICTIF),inflation,%,2025-02,0.4,Exemple MACROFLOW
+DEMO_PCE,PCE mensuel (FICTIF),inflation,%,2025-03,0.1,Exemple MACROFLOW
+DEMO_PCE,PCE mensuel (FICTIF),inflation,%,2025-04,0.2,Exemple MACROFLOW
+DEMO_PCE,PCE mensuel (FICTIF),inflation,%,2025-05,0.2,Exemple MACROFLOW
+DEMO_PCE,PCE mensuel (FICTIF),inflation,%,2025-06,0.3,Exemple MACROFLOW
+DEMO_PCE,PCE mensuel (FICTIF),inflation,%,2025-07,0.2,Exemple MACROFLOW
+DEMO_PCE,PCE mensuel (FICTIF),inflation,%,2025-08,0.3,Exemple MACROFLOW
+DEMO_PCE,PCE mensuel (FICTIF),inflation,%,2025-09,0.3,Exemple MACROFLOW
+DEMO_PCE,PCE mensuel (FICTIF),inflation,%,2025-10,0.2,Exemple MACROFLOW
+DEMO_PCE,PCE mensuel (FICTIF),inflation,%,2025-11,0.1,Exemple MACROFLOW
+DEMO_PCE,PCE mensuel (FICTIF),inflation,%,2025-12,0.3,Exemple MACROFLOW

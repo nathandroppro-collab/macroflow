@@ -17,7 +17,7 @@ function Clock() {
   const age = live.quote_time ? Math.max(0, (s.now - live.quote_time) / 1e6) : null, lat = use((x) => x.lat), link = use((x) => x.link);
   return <div className="clk"><div><span>New York</span><b>{ny(s.now, true)}</b></div><div><span>Paris</span><b>{paris(s.now, true)}</b></div><div className="opt"><span>Séance</span><b>{day(s.now)}</b></div>
     <div className="opt" title="Âge de la dernière cotation, sur l'horloge du scénario"><span>Cotation</span><b className={age != null && age > 2 ? "am" : ""}>{age == null ? "N/D" : `${num(age, 1)} s`}</b></div>
-    <div className="opt2" title="Serveur vers affichage, estimé sur ce poste"><span>Affichage</span><b className={link === "ok" ? "" : "am"}>{link !== "ok" ? "coupé" : lat ? `${num(lat.p50, 0)} ms` : s.playing ? "mesure…" : "au repos"}</b></div></div>;
+    <div className="opt2" title="Serveur vers affichage, estimé sur ce poste"><span>Affichage</span><b className={link === "ok" ? "" : "am"}>{link !== "ok" ? "coupé" : lat ? `${num(lat.p50, 0)} ms` : s.playing ? "délai inconnu" : "au repos"}</b></div></div>;
 }
 
 function Top() {
@@ -53,7 +53,7 @@ export function Player() {
       <div className="track" onPointerDown={seek} title="Cliquer pour se déplacer. La suite du scénario n'est jamais affichée."><i style={{ width: `${pos * 100}%` }} />{jr.filter((j) => j.type === "TRADE" || j.type === "SIGNAL" || (j.type === "MACRO" && !j.inst)).slice(-60).map((j) => <u key={j.n} className={j.type} style={{ left: `${((j.t - s.t0) / (s.t1 - s.t0)) * 100}%` }} title={j.msg} />)}</div></>}
     {paper && <span className="hint">Horloge à 1×, au rythme réel. {s.fictive ? "Les données restent synthétiques." : ""}</span>}
     {s.incomplete && <span className="badge file">Position non soldée : test incomplet</span>}
-    <Btn sm kind="ghost" onClick={() => replay("reset")}>Recommencer</Btn>
+    <Btn sm kind="ghost" className="rs" aria-label="Recommencer" title="Recharge la source avec les réglages actifs" onClick={() => replay("reset")}><span className="lg">Recommencer</span><span className="ic" aria-hidden>↺</span></Btn>
   </div>;
 }
 
@@ -72,6 +72,11 @@ function Welcome({ close }: { close: () => void }) {
   return <Modal title="MACROFLOW" close={close} wide><p className="wl">Simulation de scalping et de day trading sur MES, MNQ et MGC. Tout tourne sur ce poste, sans compte, sans clé et sans ordre réel.</p>
     <div className="wc"><button onClick={demo}><b>Explorer la démo</b><span>Séance fictive préchauffée, arrêtée avant une annonce. L'analyse des trois actifs se lance aussitôt.</span></button><button onClick={() => { close(); go("donnees"); }}><b>Importer mes données</b><span>Transactions, cotations ou bougies en CSV ou Parquet. Les fichiers restent sur ce poste.</span></button><button onClick={() => { close(); go("conjoncture"); }}><b>Consulter la macro gratuite</b><span>BLS, Réserve fédérale et Trésor américain, seulement quand vous lancez la synchronisation.</span></button></div>
     <Btn sm kind="ghost" onClick={() => setStep(!step)}>Ce que la démo ne prouve pas</Btn>{step && <p className="note">Les prix, volumes et annonces de la démo sont inventés par un générateur. Ils servent à vérifier les calculs et le comportement du bot. Aucun gain affiché ne dit quoi que ce soit d'un marché réel.</p>}</Modal>;
+}
+
+function Boot() {
+  const p = use((x) => x.prep), pc = Math.round((p?.progress ?? 0) * 100);
+  return <div className="boot"><b>Préparation des séances de référence</b><div className="prog"><i style={{ width: `${pc}%` }} /></div><small>{p?.state === "préparation" ? `${pc} %. Cache : ${p.cache}. ${p.wanted} séances antérieures nécessaires au RVOL et à l'ATR.` : "Connexion au serveur local…"}</small></div>;
 }
 
 function Proposals() {
@@ -103,7 +108,7 @@ export function App() {
       {s?.error && <div className="ban">Incident du moteur : {s.error}. Entrées bloquées. Rechargez le scénario ou consultez le journal.</div>}
       {s && <div className="mbar"><Player /><button className={cls("nxt", m?.blocked && "blk")} onClick={() => go("calendrier")}>{m?.blocked ? <><b>Entrées suspendues</b> {m.reason}{m.until ? `, reprise à ${ny(m.until, true)}` : ""}</> : nx ? <><b>{nx.title}</b> dans {dur((nx.scheduled - s.now) / 1e6)}</> : "Aucune annonce à venir dans ce jeu"}</button></div>}
       <Proposals />
-      {!s ? <div className="boot">Préparation des séances de référence…<small>Le premier démarrage calcule 25 séances fictives et les garde en cache.</small></div> : <Suspense fallback={<div className="boot">Chargement…</div>}>{V}</Suspense>}
+      {!s ? <Boot /> : <Suspense fallback={<div className="boot">Chargement…</div>}>{V}</Suspense>}
     </main>
     {detail && <Detail />}{pal && <Palette close={() => setPal(false)} />}{wel && s && <Welcome close={() => { setWel(false); saveUi({ seen: true }); }} />}
     <div className="toast" role="status" aria-live="polite">{t && <div className={t.kind}>{t.text}</div>}</div></div>;

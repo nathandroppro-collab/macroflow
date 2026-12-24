@@ -5,12 +5,12 @@ export type Inst = "MES" | "MNQ" | "MGC";
 export type Mode = "demo" | "replay" | "paper";
 export const INSTS: Inst[] = ["MES", "MNQ", "MGC"];
 
-export interface InstState { inst: Inst; name: string; contract: string; last: number | null; bid: number | null; ask: number | null; bid_size: number | null; ask_size: number | null; spread: number | null; change: number | null; change_pct: number | null; vwap: number | null; sigma: number | null; slope: number | null; level: { name: string; price: number; ticks: number } | null; d3: number | null; rvol: number | null; rvol_cum: number | null; atr1: number | null; atr5: number | null; cvd: number | null; coverage: number | null; feed: string; updated: number | null; quote_time: number | null; state: string; why: string; session: boolean; bars: number; live: number[] | null; tick: number; decimals: number; issues: Record<string, number>; macro: Any; auto_blocked: string | null }
-export interface State { mode: Mode; mode_label: string; run: string; source: Any; badge: { text: string; kind: string }; fictive: boolean; title: string; now: number; t0: number; t1: number; day: string; playing: boolean; speed: number; bot: { running: boolean; paused: boolean; killed: boolean; policy: string; status: string }; equity: number; start_equity: number; day_pnl: number; realized: number; risk: Any; insts: Partial<Record<Inst, InstState>>; positions: Any[]; orders: Any[]; proposals: Any[]; journal_n: number; closed_n: number; config: string; prep: Any; error: string | null; incomplete: boolean }
+export interface InstState { inst: Inst; name: string; contract: string; last: number | null; bid: number | null; ask: number | null; bid_size: number | null; ask_size: number | null; spread: number | null; change: number | null; change_pct: number | null; vwap: number | null; sigma: number | null; slope: number | null; level: { name: string; price: number; ticks: number } | null; d3: number | null; rvol: number | null; rvol_cum: number | null; atr1: number | null; atr5: number | null; cvd: number | null; coverage: number | null; feed: string; updated: number | null; quote_time: number | null; state: string; why: string; session: boolean; bars: number; live: number[] | null; tick: number; decimals: number; issues: Record<string, number>; macro: Any; auto_blocked: string | null; group: string; exposure: { side: number; qty: number; risk: number } | null }
+export interface State { mode: Mode; mode_label: string; run: string; source: Any; badge: { text: string; kind: string }; fictive: boolean; title: string; now: number; t0: number; t1: number; day: string; playing: boolean; speed: number; bot: { running: boolean; paused: boolean; killed: boolean; policy: string; status: string }; equity: number; start_equity: number; day_pnl: number; realized: number; risk: Any; insts: Partial<Record<Inst, InstState>>; positions: Any[]; orders: Any[]; proposals: Any[]; journal_n: number; closed_n: number; config: string; prep: Any; error: string | null; incomplete: boolean; macro_known: boolean }
 export interface Entry { n: number; t: number; type: string; inst: Inst | null; msg: string; data: Any; has_conditions: boolean }
 
-type Store = { mode: Mode; s: State | null; journal: Entry[]; link: "ok" | "off" | "wait"; inst: Inst; view: string; analysis: Any | null; analysing: boolean; gex: boolean; showGex: boolean; ainst: "all" | Inst; ahor: "5" | "30" | "both"; cross: number | null; toast: { id: number; text: string; kind: "ok" | "err" } | null; detail: { inst: Inst; h: number } | null; focusT: number | null; rate: number; lat: Any; ui: Any; cfgRev: number };
-let st: Store = { mode: "demo", s: null, journal: [], link: "wait", inst: "MES", view: location.hash.slice(2) || "marches", analysis: null, analysing: false, gex: false, showGex: false, ainst: "all", ahor: "both", cross: null, toast: null, detail: null, focusT: null, rate: 50, lat: null, ui: null, cfgRev: 0 };
+type Store = { mode: Mode; s: State | null; journal: Entry[]; link: "ok" | "off" | "wait"; inst: Inst; view: string; analysis: Any | null; analysing: boolean; gex: boolean; showGex: boolean; ainst: "all" | Inst; ahor: "5" | "30" | "both"; cross: number | null; toast: { id: number; text: string; kind: "ok" | "err" } | null; detail: { inst: Inst; h: number } | null; focusT: number | null; rate: number; lat: Any; ui: Any; cfgRev: number; prep: Any };
+let st: Store = { mode: "demo", s: null, journal: [], link: "wait", inst: "MES", view: location.hash.slice(2) || "marches", analysis: null, analysing: false, gex: false, showGex: false, ainst: "all", ahor: "both", cross: null, toast: null, detail: null, focusT: null, rate: 50, lat: null, ui: null, cfgRev: 0, prep: null };
 const L = new Set<() => void>();
 export const get = () => st;
 export const set = (p: Partial<Store>) => { st = { ...st, ...p }; L.forEach((f) => f()); };
@@ -45,11 +45,21 @@ export function useApi<T = Any>(path: string | null, deps: Any[] = [], every = 0
 
 /* --- Flux WebSocket : instantané puis différences ------------------------------------------- */
 let ws: WebSocket | null = null, retry = 0, timer: Any = 0, gen = 0;
-const samples: number[] = [];
+const samples: number[] = [], recvd: number[] = [];
+let prepT: Any = 0;
+/** Pendant une préparation à froid, l'avancement se lit sur un canal qui n'attend pas le moteur. */
+const watchPrep = (mode: Mode, g: number) => { clearInterval(prepT); prepT = setInterval(() => { if (g !== gen || st.s) { clearInterval(prepT); set({ prep: null }); return; } api(`/prep?mode=${mode}`).then((x) => g === gen && !st.s && set({ prep: x })).catch(() => 0); }, 350); };
+/** Retrouve la dernière analyse de la session affichée, par exemple après une actualisation de la page. */
+async function lastAnalysis(run: string) {
+  try { const [a] = await api(`/analyses?mode=${st.mode}&limit=1`); if (a && a.run === run && !st.analysis) { const r = await api(`/analyses/${a.id}?mode=${st.mode}`); if (st.s?.run === run && !st.analysis) set({ analysis: r }); } } catch { /* aucune analyse archivée */ }
+}
+let audio: AudioContext | null = null;
+export const beep = () => { try { audio ??= new AudioContext(); const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime; o.frequency.value = 740; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.4); } catch { /* son indisponible */ } };
 const clock = { off: null as number | null, rtt: Infinity };
 export function connect(mode = st.mode) {
   const g = ++gen;
   ws?.close(); clearInterval(timer);
+  watchPrep(mode, g);
   set({ mode, link: "wait", ...(mode !== st.mode ? { s: null, journal: [], analysis: null, detail: null } : {}) });
   const w = (ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/stream?mode=${mode}`));
   w.onopen = () => {
@@ -60,8 +70,8 @@ export function connect(mode = st.mode) {
     timer = setInterval(() => {
       ping();
       if (w.readyState === 1 && clock.off != null) {
-        const x = samples.splice(0);
-        w.send(JSON.stringify({ type: "lat", rtt_ms: clock.rtt, offset_ms: clock.off, uncertainty_ms: clock.rtt / 2, samples: x.slice(0, 200), at: Date.now() }));
+        const x = samples.splice(0), y = recvd.splice(0);
+        w.send(JSON.stringify({ type: "lat", rtt_ms: clock.rtt, offset_ms: clock.off, uncertainty_ms: clock.rtt / 2, samples: x.slice(0, 200), received: y.slice(0, 200), at: Date.now() }));
         if (x.length) { x.sort((a, b) => a - b); set({ lat: { p50: x[x.length >> 1], p95: x[Math.floor(x.length * 0.95)], rtt: clock.rtt, n: x.length } }); }
       }
     }, 3000);
@@ -75,6 +85,7 @@ export function connect(mode = st.mode) {
       return;
     }
     let s = st.s;
+    const first = !s || m.ch === "snapshot" && s.run !== m.d.run;
     if (m.ch === "snapshot") s = m.d;
     else if (s) {
       const { insts, ...rest } = m.d;
@@ -82,8 +93,14 @@ export function connect(mode = st.mode) {
       if (insts) { const I: Any = { ...s!.insts }; for (const k in insts) I[k] = { ...I[k], ...insts[k] }; s!.insts = I; }
     }
     const j = m.journal.length || m.journal_reset ? (m.journal_reset ? m.journal : [...st.journal, ...m.journal]).slice(-600) : st.journal;
-    set({ s, journal: j, link: "ok" });
-    if (clock.off != null) { const ts = m.ts; requestAnimationFrame(() => { const d = Date.now() + clock.off! - ts; if (d > -clock.rtt) samples.push(Math.max(0, d)); if (samples.length > 400) samples.shift(); }); }
+    set({ s, journal: j, link: "ok", ...(first && st.analysis && st.analysis.run !== s?.run ? { analysis: null, detail: null } : {}) });
+    if (first && s) lastAnalysis(s.run);
+    if (!m.journal_reset) for (const x of m.journal) if (x.type === "ALERTE") { toast(x.msg); if (st.ui?.sound) beep(); }
+    if (clock.off != null) {
+      const ts = m.ts, r = Date.now() + clock.off - ts;
+      if (r > -clock.rtt) recvd.push(Math.max(0, r));
+      requestAnimationFrame(() => { const d = Date.now() + clock.off! - ts; if (d > -clock.rtt) samples.push(Math.max(0, d)); if (samples.length > 400) samples.shift(); if (recvd.length > 400) recvd.shift(); });
+    }
   };
   w.onclose = () => { if (g !== gen) return; clearInterval(timer); set({ link: "off" }); setTimeout(() => g === gen && connect(st.mode), Math.min(8000, 400 * 2 ** retry++)); };
 }
@@ -93,24 +110,32 @@ export const setRate = (ms: number) => { set({ rate: ms }); ws?.readyState === 1
 export const bot = (a: string, extra: Any = {}) => act(async () => { const r = await api(`/bot/${a}`, { mode: st.mode, ...extra }); if (!r.ok) throw new Error(r.message); return r; });
 export const replay = (action: string, extra: Any = {}) => act(() => api("/replay", { mode: st.mode, action, ...extra }));
 let aid = "";
+/** Suit une analyse sur son canal dédié ; se rabat sur des lectures simples si ce canal est coupé. */
+function follow(id: string, on: (a: Any) => void): Promise<void> {
+  const done = (a: Any) => a.status !== "en cours" && (!a.include_gex || a.status === "annulée" || a.rows.every((r: Any) => r.gex_status !== "en attente"));
+  return new Promise((ok, ko) => {
+    let end = false;
+    const poll = async () => { try { for (;;) { const a = await api(`/analyses/${id}`); on(a); if (done(a)) return ok(); await new Promise((r) => setTimeout(r, 60)); } } catch (e) { ko(e); } };
+    const w = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/stream/analysis?id=${id}`);
+    w.onmessage = (e) => { const a = JSON.parse(e.data); if (a.error) { end = true; return ko(new Error(a.error)); } on(a); if (done(a)) { end = true; ok(); } };
+    w.onclose = () => { if (!end) { end = true; poll(); } };
+  });
+}
 export async function analyse(only?: { insts: Inst[]; horizons: number[] }) {
-  if (st.analysing) return;
+  if (st.analysing || !st.s) return;
   set({ analysing: true });
   const body = { mode: st.mode, instruments: only?.insts ?? (st.ainst === "all" ? INSTS.filter((i) => st.s?.insts[i]) : [st.ainst]), horizons: only?.horizons ?? (st.ahor === "both" ? [5, 30] : [Number(st.ahor)]), include_gex: st.gex };
-  const c0 = performance.now();
+  const c0 = performance.now(), prev = st.analysis;
   try {
     const { id } = await api("/analyses", body);
     aid = id;
-    for (;;) {
-      const a = await api(`/analyses/${id}`);
+    await follow(id, (a) => {
       if (aid !== id) return;
       a.click_ms = performance.now() - c0;
-      if (only && st.analysis) { const k = (r: Any) => `${r.inst}${r.horizon}`, m = new Map(a.rows.map((r: Any) => [k(r), r])); a.rows = st.analysis.rows.map((r: Any) => m.get(k(r)) ?? r); a.notes = { ...st.analysis.notes, ...a.notes }; }
+      if (only && prev) { const k = (r: Any) => `${r.inst}${r.horizon}`, m = new Map(a.rows.map((r: Any) => [k(r), r])); a.rows = prev.rows.map((r: Any) => m.get(k(r)) ?? r); a.notes = { ...prev.notes, ...a.notes }; }
       set({ analysis: a });
-      if (a.status !== "en cours" && (!a.include_gex || a.rows.every((r: Any) => r.gex_status !== "en attente"))) break;
-      await new Promise((r) => setTimeout(r, a.elapsed_ms > 400 ? 200 : 25));
-    }
-  } catch (e) { toast((e as Error).message, "err"); } finally { if (aid) set({ analysing: false }); }
+    });
+  } catch (e) { toast((e as Error).message, "err"); } finally { set({ analysing: false }); }
 }
 export const cancelAnalysis = () => st.analysis && api(`/analyses/${st.analysis.id}/cancel`, {});
 export async function toggleGex(on: boolean) {

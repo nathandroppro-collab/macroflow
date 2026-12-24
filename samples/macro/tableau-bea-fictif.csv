@@ -1,0 +1,7 @@
+"Table fictive au format BEA. Percent Change From Preceding Period"
+"[Percent] Seasonally adjusted"
+"Exemple MACROFLOW, valeurs inventées"
+Line,,2026,2026
+,,"JAN","FEB"
+1,"Personal consumption expenditures (FICTIF)",0.3,0.4
+26,"PCE excluding food and energy (FICTIF)",0.2,---

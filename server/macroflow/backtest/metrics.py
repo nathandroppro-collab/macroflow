@@ -65,5 +65,10 @@ def group(trades, key):
 
 
 def breakdown(trades):
-    return {"inst": group(trades, lambda t: t.inst), "side": group(trades, lambda t: "achat" if t.side > 0 else "vente"), "hour": group(trades, lambda t: from_us(t.t_open, NY).strftime("%Hh")),
+    hours: dict = {}
+    for t in trades:
+        x = hours.setdefault(from_us(t.t_open, NY).strftime("%Hh"), {}).setdefault(t.inst, {"trades": 0, "net": 0})
+        x["trades"] += 1
+        x["net"] += t.net_cents()
+    return {"hour_inst": dict(sorted(hours.items())), "inst": group(trades, lambda t: t.inst), "side": group(trades, lambda t: "achat" if t.side > 0 else "vente"), "hour": group(trades, lambda t: from_us(t.t_open, NY).strftime("%Hh")),
             "strategy": group(trades, lambda t: t.strategy), "mode": group(trades, lambda t: t.mode), "exit": group(trades, lambda t: t.exit_reason)}

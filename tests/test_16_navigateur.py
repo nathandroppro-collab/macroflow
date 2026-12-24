@@ -5,7 +5,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_16_parcours_navigateur(tmp_path):
+def browse(tmp_path, script, *args, minimum):
     node = shutil.which("node")
     if not node or subprocess.run([node, "-e", "require('playwright')"], capture_output=True, cwd=ROOT / "tests" / "e2e").returncode:
         pytest.skip("Node.js et Playwright absents : installez-les pour ce test (npm install playwright)")
@@ -21,9 +21,17 @@ def test_16_parcours_navigateur(tmp_path):
             except OSError:
                 time.sleep(.1)
         out = os.environ.get("MACROFLOW_CAPTURES", "")
-        r = subprocess.run([node, "parcours.cjs", f"http://127.0.0.1:{port}", *([out] if out else [])], cwd=ROOT / "tests" / "e2e", capture_output=True, text=True, timeout=170)
+        r = subprocess.run([node, script, f"http://127.0.0.1:{port}", *args, *([out] if out else [])], cwd=ROOT / "tests" / "e2e", capture_output=True, text=True, timeout=170)
         print(r.stdout, r.stderr)
         assert r.returncode == 0, r.stdout + r.stderr
-        assert r.stdout.count("ok  ") >= 14
+        assert r.stdout.count("ok  ") >= minimum
     finally:
         srv.terminate(); srv.wait(10)
+
+
+def test_16_parcours_navigateur(tmp_path):
+    browse(tmp_path, "parcours.cjs", minimum=14)
+
+
+def test_16_imports_navigateur(tmp_path):
+    browse(tmp_path, "imports.cjs", str(ROOT / "samples"), minimum=9)

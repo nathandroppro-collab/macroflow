@@ -144,7 +144,7 @@ def compute(ch: Chain, t: int, F: float | None = None, flip_range=5.0, tick=None
         rows.append({"id": o.option_id, "kind": o.kind, "strike": o.strike, "expiry": o.expiry, "dte0": ny_date(o.expiry) == today, "oi": o.oi, "gamma": g, "how": how, "net_qty": net,
                      "gross": exposure(g, o.oi, o.multiplier, F), "net": None if net is None else exposure(abs(g), net, o.multiplier, F, True)})
     if not rows:
-        return {"ok": False, "reason": "aucune série exploitable", "rows": [], "excluded": exc}
+        return {"ok": False, "reason": "aucune série exploitable" + (" (" + ", ".join(f"{k} : {n}" for k, n in exc.items()) + ")" if exc else ""), "rows": [], "excluded": exc}
     signed = all(r["net"] is not None for r in rows)
     cats = {"all": _summary(rows, F, tick, signed), "dte0": _summary([r for r in rows if r["dte0"]], F, tick, signed), "other": _summary([r for r in rows if not r["dte0"]], F, tick, signed)}
     A = cats["all"]

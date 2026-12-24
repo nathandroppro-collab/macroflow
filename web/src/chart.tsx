@@ -124,14 +124,22 @@ class View {
       const V = S.map((r) => r[col]).filter((v) => v != null) as number[];
       g.font = `10.5px ${FONT}`; g.textAlign = "left"; g.fillStyle = C.mute;
       if (!V.length) { g.fillText(`${k.toUpperCase()} : N/D`, 8, y0 + 11); g.restore(); return; }
-      const bar = k === "cvd" ? 9 : k === "rvol" ? 10 : -1;
-      let a = Math.min(...V), b = Math.max(...V); if (k === "rvol") { a = 0; b = Math.max(b, 1.6); } if (a === b) { a -= 1; b += 1; }
+      let a = Math.min(...V), b = Math.max(...V);
+      if (k === "cvd") for (const r of S) { if (r[18] != null) b = Math.max(b, r[18]); if (r[19] != null) a = Math.min(a, r[19]); }
+      if (k === "rvol") { a = 0; b = Math.max(b, 1.6); } if (a === b) { a -= 1; b += 1; }
       const YS = (v: number) => y0 + sh - 5 - ((v - a) / (b - a)) * (sh - 22);
-      if (bar === 9) { const M = Math.max(1, ...S.map((r) => Math.abs(r[9] ?? 0))), mid = y0 + (sh + 12) / 2; for (let i = beg; i < end; i++) { const v = R[i][9]; if (v == null) continue; const l = (v / M) * (sh - 22) / 2; g.fillStyle = rgba(v > 0 ? C.up : C.dn, 0.42); g.fillRect(X(i) - bw / 2, l > 0 ? mid - l : mid, bw, Math.max(1, Math.abs(l))); } }
-      if (bar === 10) { for (let i = beg; i < end; i++) { const v = R[i][10]; if (v == null) continue; const y = Math.max(y0 + 15, YS(Math.min(v, b))); g.fillStyle = rgba(v >= 1 ? C.amber : C.dim, 0.5); g.fillRect(X(i) - bw / 2, y, bw, y0 + sh - 5 - y); } g.strokeStyle = rgba(C.mute, 0.5); g.setLineDash([3, 3]); g.beginPath(); g.moveTo(0, YS(1)); g.lineTo(pw, YS(1)); g.stroke(); g.setLineDash([]); }
-      g.strokeStyle = k === "cvd" ? C.text : k === "rvol" ? C.amber : C.mute; g.lineWidth = 1.4; g.beginPath(); let on = false;
-      for (let i = beg; i < end; i++) { const v = R[i][col]; if (v == null || (i > beg && R[i][0] - R[i - 1][0] > 4 * 3600e6)) { on = false; if (v == null) continue; } on ? g.lineTo(X(i), YS(v)) : g.moveTo(X(i), YS(v)); on = true; }
-      g.stroke(); g.lineWidth = 1;
+      if (k === "cvd") for (let i = beg; i < end; i++) {                       // chandeliers CVD : ouverture = CVD - delta, mèches = extrêmes intra-barre
+        const c = R[i][8], dl = R[i][9]; if (c == null || dl == null) continue;
+        const x = Math.round(X(i)), op = c - dl; g.strokeStyle = g.fillStyle = dl >= 0 ? C.up : C.dn;
+        g.beginPath(); g.moveTo(x + 0.5, YS(R[i][18] ?? Math.max(op, c))); g.lineTo(x + 0.5, YS(R[i][19] ?? Math.min(op, c))); g.stroke();
+        const t = Math.min(YS(op), YS(c)); g.fillRect(x - (bw >> 1), t, bw, Math.max(1, Math.abs(YS(op) - YS(c))));
+      }
+      if (k === "rvol") { for (let i = beg; i < end; i++) { const v = R[i][10]; if (v == null) continue; const y = Math.max(y0 + 15, YS(Math.min(v, b))); g.fillStyle = rgba(v >= 1 ? C.amber : C.dim, 0.5); g.fillRect(X(i) - bw / 2, y, bw, y0 + sh - 5 - y); } g.strokeStyle = rgba(C.mute, 0.5); g.setLineDash([3, 3]); g.beginPath(); g.moveTo(0, YS(1)); g.lineTo(pw, YS(1)); g.stroke(); g.setLineDash([]); }
+      if (k !== "cvd") {
+        g.strokeStyle = k === "rvol" ? C.amber : C.mute; g.lineWidth = 1.4; g.beginPath(); let on = false;
+        for (let i = beg; i < end; i++) { const v = R[i][col]; if (v == null || (i > beg && R[i][0] - R[i - 1][0] > 4 * 3600e6)) { on = false; if (v == null) continue; } on ? g.lineTo(X(i), YS(v)) : g.moveTo(X(i), YS(v)); on = true; }
+        g.stroke(); g.lineWidth = 1;
+      }
       const hr = this.hover(R, X), r = hr != null ? R[hr] : S[S.length - 1].length > 8 ? S[S.length - 1] : S[S.length - 2] ?? S[S.length - 1];
       g.fillStyle = C.mute; g.fillText(k === "cvd" ? `CVD ${big(r[8])}   delta ${sgn(r[9], 0)}   D3 ${sgn(r[13], 3)}` : k === "rvol" ? `RVOL barre ${num(r[10])}   cumulé ${num(r[11])}` : `ATR ${d.tf} min ${num(r[12])} points`, 8, y0 + 10);
       g.fillStyle = C.dim; g.fillText(k === "cvd" ? big(b) : num(b, 2), pw + 6, y0 + 14); g.fillText(k === "cvd" ? big(a) : num(a, 2), pw + 6, y0 + sh - 7);
@@ -144,7 +152,7 @@ class View {
       g.strokeStyle = rgba(C.text, 0.45); g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h - BOT); if (this.mx >= 0 && this.my < ph) { g.moveTo(0, this.my + 0.5); g.lineTo(pw, this.my + 0.5); } g.stroke(); g.setLineDash([]);
       if (this.mx >= 0 && this.my < ph) { g.font = `600 11.5px ${FONT}`; tag(this.my, num(Math.round(P(this.my) / d.tick) * d.tick, d.decimals), C.raise, C.text); }
       g.font = `11px ${FONT}`; const tt = dayTime(r[0]), tw = g.measureText(tt).width + 12; g.fillStyle = C.raise; g.fillRect(x - tw / 2, h - BOT, tw, BOT); g.fillStyle = C.text; g.textAlign = "center"; g.fillText(tt, x, h - BOT / 2);
-      const s = `O ${num(r[1], d.decimals)}  H ${num(r[2], d.decimals)}  B ${num(r[3], d.decimals)}  C ${num(r[4], d.decimals)}  Vol ${big(r[5])}  VWAP ${num(r[6], d.decimals)}`;
+      const s = pw < 520 ? `C ${num(r[4], d.decimals)}  VWAP ${num(r[6], d.decimals)}` : `O ${num(r[1], d.decimals)}  H ${num(r[2], d.decimals)}  B ${num(r[3], d.decimals)}  C ${num(r[4], d.decimals)}  Vol ${big(r[5])}  VWAP ${num(r[6], d.decimals)}`;
       g.textAlign = "right"; const sw = g.measureText(s).width; g.fillStyle = rgba(C.bg, 0.85); g.fillRect(pw - sw - 16, 4, sw + 12, 17); g.fillStyle = C.text; g.fillText(s, pw - 10, 13);
     }
     g.strokeStyle = C.line; g.beginPath(); g.moveTo(pw + 0.5, 0); g.lineTo(pw + 0.5, h); g.stroke();
