@@ -555,11 +555,11 @@ Réponse 200 :
 {
  "name": "MACROFLOW",
  "version": "2.3.0",
- "pid": 21207,
+ "pid": 24957,
  "status": "ok",
- "uptime_s": 6,
- "memory_mb": 313,
- "cpu_s": 6.57,
+ "uptime_s": 5,
+ "memory_mb": 312,
+ "cpu_s": 5.41,
  "python": "3.12.3",
  "os": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
  "cpu": 4,
@@ -577,7 +577,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-f887fe",
+ "run": "demo-demo-06abad",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -673,11 +673,11 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-11ea6cd54d"
+ "id": "A-750048c513"
 }
 ```
 
-### GET /analyses/A-11ea6cd54d
+### GET /analyses/A-750048c513
 
 Lecture du résultat.
 
@@ -685,7 +685,7 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-11ea6cd54d",
+ "id": "A-750048c513",
  "status": "terminée",
  "stage": 3,
  "stages": [
@@ -693,7 +693,7 @@ Réponse 200 :
   "… 3 autres"
  ],
  "mode": "demo",
- "run": "demo-demo-f887fe",
+ "run": "demo-demo-06abad",
  "t_ref": 1773756000100001,
  "badge": {
   "text": "DÉMO FICTIVE",
@@ -704,7 +704,7 @@ Réponse 200 :
  "model_config": "1d381b446f3f",
  "score_version": "A4-1",
  "include_gex": false,
- "first_ms": 3.7458,
+ "first_ms": 3.0235,
  "…": "6 autres champs"
 }
 ```
@@ -757,7 +757,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-f887fe",
+ "run": "demo-demo-06abad",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -792,7 +792,7 @@ Réponse 200 :
 ```json
 [
  {
-  "order_id": "O:demo-demo-f887fe:MES:A:L:1773756120:E",
+  "order_id": "O:demo-demo-06abad:MES:A:L:1773756120:E",
   "inst": "MES",
   "role": "entry",
   "side": 1,
@@ -804,7 +804,7 @@ Réponse 200 :
   "t_active": 1773756240250000,
   "t_expire": 1773756360000000,
   "trade_id": null,
-  "intent_id": "I:demo-demo-f887fe:MES:A:L:1773756120",
+  "intent_id": "I:demo-demo-06abad:MES:A:L:1773756120",
   "status": "accepté",
   "…": "5 autres champs"
  }
@@ -818,7 +818,7 @@ Réponse 200 :
 ```json
 [
  {
-  "signal_id": "demo-demo-f887fe:MES:A:L:1773756120",
+  "signal_id": "demo-demo-06abad:MES:A:L:1773756120",
   "inst": "MES",
   "strat": "A",
   "side": 1,
@@ -845,7 +845,7 @@ Requête :
 
 ```json
 {
- "token": "e178d298458c4f0dbfeb4f19d6689f5a.csv",
+ "token": "bbbf04d2e46a4d67a1a0834394d70c22.csv",
  "kind": "trades",
  "mapping": {
   "event_time_utc": "event_time_utc",
@@ -897,9 +897,9 @@ Réponse 200 :
   "signed_pct": 98.65
  },
  "dataset": {
-  "id": "petit-jeu-319a76",
+  "id": "petit-jeu-faf72d",
   "name": "petit jeu",
-  "created": 1798109610.7683,
+  "created": 1798110293.8539,
   "files": {
    "trades": [
     {
@@ -926,7 +926,7 @@ Réponse 200 :
   "signed_by_source": true,
   "sequence_contiguous": false,
   "fictive": true,
-  "provenance": "d6689f5a.csv",
+  "provenance": "94d70c22.csv",
   "level": "B",
   "capabilities": {
    "MES": {
@@ -1053,7 +1053,7 @@ Réponse 200 :
    "source": "petit jeu · Exemple MACROFLOW",
    "status": "DÉMO",
    "detail": "niveau B, droits déclarés",
-   "received": 1798109610.7683
+   "received": 1798110293.8539
   }
  ],
  "macro": [
@@ -1084,9 +1084,9 @@ Réponse 200 :
  "contacted": [],
  "datasets": [
   {
-   "id": "petit-jeu-319a76",
+   "id": "petit-jeu-faf72d",
    "name": "petit jeu",
-   "created": 1798109610.7683,
+   "created": 1798110293.8539,
    "files": {
     "trades": [
      {

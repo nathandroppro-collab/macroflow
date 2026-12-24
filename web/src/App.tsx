@@ -15,9 +15,10 @@ export const VIEWS: [string, string, string, string][] = [
 function Clock() {
   const s = use((x) => x.s)!, live = s.insts[get().inst] ?? Object.values(s.insts)[0]!;
   const age = live.quote_time ? Math.max(0, (s.now - live.quote_time) / 1e6) : null, lat = use((x) => x.lat), link = use((x) => x.link);
-  return <div className="clk"><div><span>New York</span><b>{ny(s.now, true)}</b></div><div><span>Paris</span><b>{paris(s.now, true)}</b></div><div className="opt"><span>Séance</span><b>{day(s.now)}</b></div>
+  const shown = link !== "ok" ? "coupé" : lat ? `${num(lat.p50, 0)} ms` : s.playing ? "délai inconnu" : "au repos";
+  return <><div className="clk2" title="Heures du scénario, date de séance, âge de la dernière cotation, délai serveur vers affichage"><b>NY {ny(s.now, true)} · Paris {paris(s.now, true)}</b><span>{day(s.now)} · cotation <i className={age != null && age > 2 ? "am" : ""}>{age == null ? "N/D" : `${num(age, 1)} s`}</i> · <i className={link === "ok" ? "" : "am"}>{shown}</i></span></div><div className="clk"><div><span>New York</span><b>{ny(s.now, true)}</b></div><div><span>Paris</span><b>{paris(s.now, true)}</b></div><div className="opt"><span>Séance</span><b>{day(s.now)}</b></div>
     <div className="opt" title="Âge de la dernière cotation, sur l'horloge du scénario"><span>Cotation</span><b className={age != null && age > 2 ? "am" : ""}>{age == null ? "N/D" : `${num(age, 1)} s`}</b></div>
-    <div className="opt2" title="Serveur vers affichage, estimé sur ce poste"><span>Affichage</span><b className={link === "ok" ? "" : "am"}>{link !== "ok" ? "coupé" : lat ? `${num(lat.p50, 0)} ms` : s.playing ? "délai inconnu" : "au repos"}</b></div></div>;
+    <div className="opt2" title="Serveur vers affichage, estimé sur ce poste"><span>Affichage</span><b className={link === "ok" ? "" : "am"}>{shown}</b></div></div></>;
 }
 
 /** Compteur de l'analyse en cours, depuis le clic. */
@@ -32,13 +33,13 @@ function Top() {
   const b = s?.bot, hz = s?.horizons ?? { 5: 5, 30: 30 };
   return <header className="top">
     <button className="logo" onClick={() => go("marches")} aria-label="MACROFLOW, retour aux marchés"><svg viewBox="0 0 32 32" aria-hidden><path d="M3 20c5 0 4-11 9-11s4 9 8 9 3-7 9-7" fill="none" stroke="#44C8FF" strokeWidth="2.6" strokeLinecap="round" /><path d="M3 26h26" stroke="#2EC4A6" strokeWidth="2" strokeLinecap="round" /></svg>MACROFLOW</button>
-    <div className="ana"><Btn kind="main" onClick={() => (an ? cancelAnalysis() : analyse())} disabled={!s}>{an ? <>Annuler · {a?.stages?.[a.stage] ?? "Préparation"} · <Tick /></> : "Analyser maintenant"}</Btn>
+    <div className="ana"><Btn kind="main" onClick={() => (an ? cancelAnalysis() : analyse())} disabled={!s}>{an ? <>Annuler<span className="stg"> · {a?.stages?.[a.stage] ?? "Préparation"}</span> · <Tick /></> : "Analyser maintenant"}</Btn>
       <select aria-label="Actifs à analyser" value={ai} onChange={(e) => set({ ainst: e.target.value as Any })}><option value="all">Les 3 actifs</option>{INSTS.map((i) => <option key={i}>{i}</option>)}</select>
       <select aria-label="Horizons" value={ah} onChange={(e) => set({ ahor: e.target.value as Any })}><option value="both">Les deux</option><option value="5">Scalping · {hz[5]} min</option><option value="30">Day trading · {hz[30]} min</option></select>
       <Switch on={gex} set={toggleGex} title="N'agit que sur l'analyse. Aucun ordre, aucun stop, aucune limite n'est modifié.">Inclure le GEX dans l'analyse</Switch></div>
     {s && <Clock />}
     <div className="mode"><select aria-label="Mode de données" value={mode} onChange={(e) => connect(e.target.value as Mode)}><option value="demo">Démo</option><option value="replay">Replay</option><option value="paper">Simulation continue</option></select>{s && <span className={cls("badge", s.badge.kind)} title={s.badge.text}>{s.mode === "demo" ? "DONNÉES FICTIVES" : s.badge.text}</span>}</div>
-    <div className="botc">{b && <><span className={cls("st", b.killed ? "dn" : b.running && !b.paused ? "up" : "am")}>{b.killed ? "Arrêt d'urgence" : !b.running ? "Bot non démarré" : b.paused ? "Bot en pause" : "Bot actif"}</span>
+    <div className="botc">{b && <><span className={cls("st", b.killed ? "dn" : b.running && !b.paused ? "up" : "am")}>{b.killed ? "Arrêt d'urgence" : !b.running ? "Bot arrêté" : b.paused ? "Bot en pause" : "Bot actif"}</span>
       {b.killed ? <Btn onClick={() => bot("reconcile")}>Réconcilier</Btn> : !b.running || b.paused ? <Btn kind="on" onClick={() => bot(b.running ? "resume" : "start")}>{b.running ? "Reprendre" : "Démarrer le bot"}</Btn> : <Btn onClick={() => bot("pause")}>Pause</Btn>}
       <Btn kind="danger" onClick={() => bot("kill")} title="Bloque les entrées et demande la clôture de toutes les positions simulées">Arrêt d'urgence</Btn></>}</div>
   </header>;

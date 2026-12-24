@@ -39,5 +39,45 @@
     "kb": 6.8053
    }
   }
+ },
+ {
+  "date": "24/12/2026 10:56",
+  "note": "version précédente, remesurée sur une autre machine, plus lente que celle des lignes au-dessus",
+  "version": "2.3.0",
+  "materiel": "4 cœurs, x86_64, Linux, Python 3.12.3",
+  "p99": [
+   0.202,
+   0.956,
+   0.879
+  ],
+  "analyse_p95": 20.5,
+  "froid_s": 8.63
+ },
+ {
+  "date": "24/12/2026 10:55",
+  "note": "version relue, même machine que la ligne précédente : écarts de l'ordre du bruit de mesure",
+  "version": "2.3.0",
+  "materiel": "4 cœurs, x86_64, Linux, Python 3.12.3",
+  "p99": [
+   0.108,
+   0.374,
+   0.773
+  ],
+  "analyse_p95": 19.3,
+  "froid_s": 9.27,
+  "cpu": {
+   "50": {
+    "nav": 0.5055,
+    "srv": 0.0723,
+    "frames": 36.9146,
+    "kb": 25.717
+   },
+   "250": {
+    "nav": 0.2605,
+    "srv": 0.0466,
+    "frames": 8.3217,
+    "kb": 6.8379
+   }
+  }
  }
 ]

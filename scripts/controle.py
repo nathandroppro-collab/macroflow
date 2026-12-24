@@ -68,7 +68,9 @@ def tests(path):
     n = {"réussis": 0, "échecs": 0, "non exécutés": 0}
     for c in ET.parse(path).getroot().iter("testcase"):
         bad = next((c.find(k) for k in ("failure", "error") if c.find(k) is not None), None)
-        n["échecs" if bad is not None else "non exécutés" if c.find("skipped") is not None else "réussis"] += 1
+        k = "échecs" if bad is not None else "non exécutés" if c.find("skipped") is not None else "réussis"
+        n[k] += 1
+        print(f"{k[:-1]:<12} {float(c.get('time') or 0):7.1f} s  {c.get('name')}")
         if bad is not None:
             say("error", c.get("name"), (bad.get("message") or "")[:900] + "\n" + "\n".join((bad.text or "").strip().splitlines()[-12:])[:1800])
     say("notice", f"Tests sur {platform.system()} {platform.release()}", ", ".join(f"{v} {k}" for k, v in n.items()) + f". Python {platform.python_version()}, {platform.machine()}.")
