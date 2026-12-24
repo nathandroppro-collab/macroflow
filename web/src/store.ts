@@ -10,8 +10,10 @@ export interface InstState { inst: Inst; name: string; contract: string; last: n
 export interface State { mode: Mode; mode_label: string; run: string; source: Any; badge: { text: string; kind: string }; fictive: boolean; title: string; now: number; t0: number; t1: number; day: string; playing: boolean; speed: number; bot: { running: boolean; paused: boolean; killed: boolean; policy: string; status: string }; equity: number; start_equity: number; day_pnl: number; realized: number; risk: Any; insts: Partial<Record<Inst, InstState>>; positions: Any[]; orders: Any[]; proposals: Any[]; journal_n: number; closed_n: number; config: string; prep: Any; error: string | null; incomplete: boolean; macro_known: boolean; advice: { key: string; label: string; value: Any }[]; horizons: Record<string, number> }
 export interface Entry { n: number; t: number; type: string; inst: Inst | null; msg: string; data: Any; has_conditions: boolean }
 
-type Store = { stopped: boolean;  mode: Mode; s: State | null; journal: Entry[]; link: "ok" | "off" | "wait"; inst: Inst; view: string; analysis: Any | null; analysing: boolean; gex: boolean; showGex: boolean; ainst: "all" | Inst; ahor: "5" | "30" | "both"; cross: number | null; toast: { id: number; text: string; kind: "ok" | "err" } | null; detail: { inst: Inst; h: number } | null; focusT: number | null; cal: boolean; rate: number; lat: Any; ui: Any; cfgRev: number; prep: Any };
-let st: Store = { stopped: false,  mode: "demo", s: null, journal: [], link: "wait", inst: "MES", view: location.hash.slice(2) || "marches", analysis: null, analysing: false, gex: false, showGex: false, ainst: "all", ahor: "both", cross: null, toast: null, detail: null, focusT: null, cal: false, rate: 50, lat: null, ui: null, cfgRev: 0, prep: null };
+/** Version navigateur : le moteur tourne dans la page. Fourni par navigateur/pont.js, absent de la version installée. */
+export const NAV: { oublier: () => Promise<void> } | undefined = (window as Any).MACROFLOW_NAVIGATEUR;
+type Store = { ask: { text: string; end: (ok: boolean) => void } | null; stopped: boolean;  mode: Mode; s: State | null; journal: Entry[]; link: "ok" | "off" | "wait"; inst: Inst; view: string; analysis: Any | null; analysing: boolean; gex: boolean; showGex: boolean; ainst: "all" | Inst; ahor: "5" | "30" | "both"; cross: number | null; toast: { id: number; text: string; kind: "ok" | "err" } | null; detail: { inst: Inst; h: number } | null; focusT: number | null; cal: boolean; rate: number; lat: Any; ui: Any; cfgRev: number; prep: Any };
+let st: Store = { ask: null, stopped: false,  mode: "demo", s: null, journal: [], link: "wait", inst: "MES", view: location.hash.slice(2) || "marches", analysis: null, analysing: false, gex: false, showGex: false, ainst: "all", ahor: "both", cross: null, toast: null, detail: null, focusT: null, cal: false, rate: 50, lat: null, ui: null, cfgRev: 0, prep: null };
 const L = new Set<() => void>();
 export const get = () => st;
 export const set = (p: Partial<Store>) => { st = { ...st, ...p }; L.forEach((f) => f()); };
@@ -22,6 +24,9 @@ export const go = (v: string) => { location.hash = `/${v}`; set({ view: v }); };
 addEventListener("hashchange", () => set({ view: location.hash.slice(2) || "marches" }));
 let tid = 0;
 export const toast = (text: string, kind: "ok" | "err" = "ok") => { const id = ++tid; set({ toast: { id, text, kind } }); setTimeout(() => st.toast?.id === id && set({ toast: null }), kind === "err" ? 7000 : 3200); };
+
+/** Confirmation dans l'interface. Fermer la fenêtre vaut refus. */
+export const ask = (text: string) => new Promise<boolean>((ok) => set({ ask: { text, end: (r) => { set({ ask: null }); ok(r); } } }));
 
 export class ApiError extends Error { constructor(m: string, public body: Any, public status: number) { super(m); } }
 export async function api<T = Any>(path: string, body?: Any, method?: string): Promise<T> {
@@ -111,7 +116,7 @@ export const setRate = (ms: number) => { set({ rate: ms }); saveUi({ rate: ms })
 const ASK: Record<string, string> = { start: "Démarrer le bot en simulation continue ? Il placera des ordres simulés au rythme de l'horloge, même interface fermée.", resume: "Reprendre les entrées simulées en simulation continue ?", reconcile: "Réarmer le bot après l'arrêt d'urgence ? Vérifiez d'abord les positions et le journal.", policy: "Changer la politique du bot en simulation continue ?" };
 /** Commande du bot. En simulation continue, réarmer ou démarrer demande une confirmation ; arrêter ou mettre en pause, jamais. */
 export const bot = (a: string, extra: Any = {}) => act(async () => {
-  if (st.mode === "paper" && ASK[a] && !confirm(ASK[a])) return null; const r = await api(`/bot/${a}`, { mode: st.mode, ...extra }); if (!r.ok) throw new Error(r.message); return r; });
+  if (st.mode === "paper" && ASK[a] && !(await ask(ASK[a]))) return null; const r = await api(`/bot/${a}`, { mode: st.mode, ...extra }); if (!r.ok) throw new Error(r.message); return r; });
 export const replay = (action: string, extra: Any = {}) => act(async () => { const r = await api("/replay", { mode: st.mode, action, ...extra }); if (r.message) toast(r.message); return r; });
 /** Active les réglages qu'un scénario étudie, puis le recharge. L'ancien profil reste dans la liste des versions. */
 export const applyAdvice = () => act(async () => {

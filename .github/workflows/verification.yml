@@ -100,3 +100,12 @@ jobs:
           cd ../.. && .venv/bin/python -m pip install --disable-pip-version-check -q -r requirements-dev.txt
           .venv/bin/python -m pytest -n auto --junitxml=resultats.xml || true
           python scripts/controle.py --junit resultats.xml
+      - name: Version navigateur, assemblée puis comparée à la version installée
+        if: runner.os == 'Linux'
+        run: |
+          cd "$DOSSIER" && (cd web && npm ci --no-audit --no-fund)
+          .venv/bin/python scripts/page_navigateur.py "$RUNNER_TEMP/page"
+          MACROFLOW_VAR="$RUNNER_TEMP/vierge" nohup sh scripts/macroflow.sh --port 8239 --no-browser > navigateur.log 2>&1 < /dev/null &
+          cd "$DOSSIER" && node tests/e2e/navigateur.cjs "$RUNNER_TEMP/page" http://127.0.0.1:8239 | tee resultat.txt
+          grep -q "aucun appel vers un autre site" resultat.txt
+          echo "::notice title=Version navigateur::$(tr '\n' ';' < resultat.txt)"

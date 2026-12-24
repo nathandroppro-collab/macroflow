@@ -76,16 +76,16 @@ def tracabilite():
         if p.startswith("reel:"):
             return f"essai réel du {p[5:]}"
         return "[machines neuves, Windows, macOS et Linux](RAPPORT_VALIDATION.md)" if p == "ci" else f"[{p.replace('_', ' ')}](../tests/{where['test_' + p]})"
-    ST = {"": "exécuté et vérifié", "~": "**dépend d'un accès externe**", "-": "**implémenté mais non exécuté**", "!": "**à faire**"}
+    ST = {"": "exécuté et vérifié", "~": "**dépend d'un accès externe**", "-": "**implémenté mais non exécuté**", "!": "**à faire**", "+": "**en plus du cahier**, exécuté et vérifié"}
     B, n = [], dict.fromkeys(ST, 0)
     for line in (ROOT / "scripts/exigences.txt").read_text("utf-8").splitlines():
         if line.startswith("## "):
             a, b = line[3:].split(" | "); B += ["", f"## {a} · {b}", "", "| Exigence | Où | Preuve | État |", "|---|---|---|---|"]
         elif "::" in line and not line.startswith("#"):
-            a, b, c = (x.strip() for x in line.split("::")); k = a[0] if a[0] in "~-!" else ""; n[k] += 1
-            B.append(f"| {esc(a.lstrip('~-! '))} | {esc(b)} | {', '.join(proof(p) for p in c.split())} | {ST[k]} |")
+            a, b, c = (x.strip() for x in line.split("::")); k = a[0] if a[0] in "~-!+" else ""; n[k] += 1
+            B.append(f"| {esc(a.lstrip('~-!+ '))} | {esc(b)} | {', '.join(proof(p) for p in c.split())} | {ST[k]} |")
     L = ["# Traçabilité des exigences", "", HEAD, "Chaque exigence du [cahier des charges](CAHIER_DES_CHARGES.md), l'endroit où la voir et ce qui la prouve. « n° 12 » désigne l'une des 40 assertions du chapitre 13. Les autres liens mènent au test qui vérifie la règle.", "",
-         f"**{sum(n.values())} exigences** : {n['']} exécutées et vérifiées, {n['-']} implémentées mais non exécutées, {n['!']} à faire, {n['~']} dépendent d'un accès externe.", "",
+         f"**{sum(n.values()) - n['+']} exigences** : {n['']} exécutées et vérifiées, {n['-']} implémentées mais non exécutées, {n['!']} à faire, {n['~']} dépendent d'un accès externe. S'y ajoutent {n['+']} fonctions hors cahier.", "",
          "« Exécuté et vérifié » veut dire que les tests cités passent dans la dernière exécution du [rapport de validation](RAPPORT_VALIDATION.md), sur données fictives sauf mention d'un essai réel. Cela ne dit rien d'un gain sur un marché réel : voir [LIMITES.md](LIMITES.md)."]
     (DOCS / "TRACABILITE.md").write_text("\n".join(L + B) + "\n", "utf-8")
     return n

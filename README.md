@@ -26,6 +26,17 @@ Détails, scripts PowerShell et solution manuelle : [docs/INSTALLATION_WINDOWS.m
 
 Linux et macOS : `./scripts/macroflow.sh`, avec les mêmes options.
 
+## Le voir sans rien installer
+
+Le même cockpit peut tourner entièrement dans une page web : le serveur Python y est exécuté par le navigateur, avec les mêmes résultats. Pour fabriquer cette page, une fois le projet installé et avec Node.js :
+
+```
+cd web && npm ci && cd ..
+.\.venv\Scripts\python.exe scripts\page_navigateur.py page
+```
+
+Le dossier `page` se dépose tel quel sur n'importe quel hébergement de fichiers. Démo, replay, analyse, options, Laboratoire et imports CSV y fonctionnent. La synchronisation des sources publiques, les fichiers Parquet et la lecture d'un fichier qui grandit restent réservés à la version installée.
+
 ## Ce que fait MACROFLOW
 
 - **Analyser maintenant** : un clic, trois actifs, 5 et 30 minutes, trois scores sur 100 (hausse, baisse, range), expliqués indicateur par indicateur.
@@ -66,6 +77,7 @@ server/macroflow/    moteur et serveur (Python)
 web/src/             interface (React, TypeScript strict)
 web/dist/            interface construite, servie sans Node.js ni CDN
 samples/             données fictives et exemples d'import
+navigateur/          version navigateur : adaptateur du serveur, pont avec l'interface
 scripts/             scripts Windows, exemples, rapports, documentation
 tests/               tests Python et parcours dans un navigateur
 var/                 vos données locales (créé au premier lancement)

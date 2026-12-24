@@ -49,6 +49,7 @@ Dernière mise à jour : 24 décembre 2026. Pour reprendre, dites « Continue MA
 | 14 | Linux avec Python 3.12 et 3.14 | ✅ | même exécution, et rapport de validation |
 | 14 | macOS, processeur Apple : archive, 124 tests, navigateur, sur la version de 11:13 | ✅ | [exécution du 24/12/2026](https://github.com/nathandroppro-collab/macroflow/actions/runs/51573097896). Depuis, GitHub n'a pas fourni de machine macOS gratuite : la version actuelle attend cette vérification |
 | 14 | Traçabilité : 285 exigences reliées à leur preuve, contrôlées par un test | ✅ | [TRACABILITE.md](docs/TRACABILITE.md), `test_tracabilite` |
+| en plus | Cockpit complet dans une page web, sans installation | ✅ | `test_94`, `tests/e2e/navigateur.cjs` : 16 réponses identiques à celles du serveur installé, prêt en 20 s, rouvert en 8 s |
 | 14 | Votre PC, Windows 10 ou 11 édition courante | 🔶 | à lancer chez vous |
 | 14 | Archive ZIP, extraite et lancée dans un dossier neuf | ✅ | voir « Tests effectués » |
 

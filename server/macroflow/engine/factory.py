@@ -15,6 +15,7 @@ from .core import Engine
 VAR = Path(os.environ.get("MACROFLOW_VAR", Path(__file__).resolve().parents[3] / "var"))
 CAL = MarketCalendar.demo()
 IND = ("seance", "vwap", "profile", "cvd", "footprint", "rvol", "atr", "strategie")
+CACHE = "v11"                                          # à changer si le générateur ou le format des états préchauffés change
 _mem: dict = {}
 
 
@@ -40,8 +41,30 @@ def synth_history(n=25, seed="demo", end_day=syn.DEMO_DAY, progress=None):
     return _mem[key]
 
 
+def _keep(f, x):
+    """Écriture d'un seul tenant : un arrêt brutal ne laisse jamais un cache à moitié écrit."""
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_bytes(pickle.dumps(x, protocol=5))
+    tmp.replace(f)
+
+
+def last_session():
+    """Séance fictive qui précède la démo, départ de tous les scénarios. Relue sur disque, elle évite de regénérer 25 séances à chaque démarrage."""
+    f = VAR / "cache" / f"veille-{CACHE}.pkl"
+    if ("hist", 25, "demo", syn.DEMO_DAY) not in _mem and f.exists():
+        try:
+            return pickle.loads(f.read_bytes())               # cache local produit par ce programme
+        except Exception:
+            f.unlink()
+    x = synth_history()[-1][1]
+    if not f.exists():
+        _keep(f, x)
+    return x
+
+
 def warm_key(doc, n, seed, end_day):
-    return f"{digest(doc, IND)}-{n}-{seed}-{end_day}-v11"
+    return f"{digest(doc, IND)}-{n}-{seed}-{end_day}-{CACHE}"
 
 
 def warm_status(doc, n=25, seed="demo", end_day=syn.DEMO_DAY):
@@ -71,10 +94,7 @@ def warm_states(doc, n=25, seed="demo", end_day=syn.DEMO_DAY, progress=None, roo
                 if progress:
                     progress(.4 + .6 * (i + 1) / n)
             _mem[key] = out
-            f.parent.mkdir(parents=True, exist_ok=True)
-            tmp = f.with_suffix(f".{os.getpid()}.tmp")
-            tmp.write_bytes(pickle.dumps(out, protocol=5))
-            tmp.replace(f)
+            _keep(f, out)
             for old in sorted(f.parent.glob("warm-*.pkl"), key=lambda p: p.stat().st_mtime)[:-12]:
                 old.unlink(missing_ok=True)
         for k in [k for k in _mem if isinstance(k, str)][:-6]:
@@ -89,7 +109,7 @@ def scenario_events(key):
     if key not in _ev:
         if len(_ev) > 6:
             _ev.clear()
-        _ev[key] = build(SCENARIOS[key], synth_history()[-1][1], ref_window)
+        _ev[key] = build(SCENARIOS[key], last_session(), ref_window)
     return _ev[key]
 
 

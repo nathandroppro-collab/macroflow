@@ -288,35 +288,39 @@ class Runtime:
                 self.wake.clear()
                 continue
             a = time.perf_counter()
-            with self.lock:
-                if not self.playing:
-                    continue
-                try:
-                    n0 = self.eng.n_events
-                    if self.tail:
-                        self._poll_tail()
-                    else:
-                        target = self._s0 + int((a - self._w0) * self.speed * SEC)
-                        # tranche bornée : l'interface et les commandes gardent la main à grande vitesse
-                        self._to(min(target, self.eng.now + 20 * SEC if self.speed > 50 else target, self.t1), measure=True)
-                        self._queue(bisect_right(self.ev, min(target, self.t1), key=RECV) - self.i)
-                        if self.eng.now < target - 30 * SEC * max(1, self.speed / 20):
-                            self._w0, self._s0 = a, self.eng.now
-                        if self.eng.now >= self.t1:
-                            self.playing = False
-                    k = self.eng.n_events - n0
-                    b = time.perf_counter()
-                    if k:
-                        self.meter.add("calcul_lot_ms", (b - a) * 1000, k)
-                        self.meter.add("calcul_evenement_ms", (b - a) * 1000 / k, k)
-                    self.persist()
-                    self.rev += 1
-                except Exception as ex:                    # incident : on bloque, on ne masque pas
-                    self.playing = False
-                    self.error = f"{type(ex).__name__} : {ex}"
-                    self.eng.killed = True
-                    import traceback; traceback.print_exc()
+            self.beat(a)
             time.sleep(max(.002, .015 - (time.perf_counter() - a)))
+
+    def beat(self, a):
+        """Un battement d'horloge : traite les événements dus à l'instant a. Appelé par le fil du moteur ou, dans la version navigateur, par sa boucle."""
+        with self.lock:
+            if not self.playing:
+                return
+            try:
+                n0 = self.eng.n_events
+                if self.tail:
+                    self._poll_tail()
+                else:
+                    target = self._s0 + int((a - self._w0) * self.speed * SEC)
+                    # tranche bornée : l'interface et les commandes gardent la main à grande vitesse
+                    self._to(min(target, self.eng.now + 20 * SEC if self.speed > 50 else target, self.t1), measure=True)
+                    self._queue(bisect_right(self.ev, min(target, self.t1), key=RECV) - self.i)
+                    if self.eng.now < target - 30 * SEC * max(1, self.speed / 20):
+                        self._w0, self._s0 = a, self.eng.now
+                    if self.eng.now >= self.t1:
+                        self.playing = False
+                k = self.eng.n_events - n0
+                b = time.perf_counter()
+                if k:
+                    self.meter.add("calcul_lot_ms", (b - a) * 1000, k)
+                    self.meter.add("calcul_evenement_ms", (b - a) * 1000 / k, k)
+                self.persist()
+                self.rev += 1
+            except Exception as ex:                    # incident : on bloque, on ne masque pas
+                self.playing = False
+                self.error = f"{type(ex).__name__} : {ex}"
+                self.eng.killed = True
+                import traceback; traceback.print_exc()
 
     def _queue(self, n):
         """Profondeur de file et temps de rattrapage."""

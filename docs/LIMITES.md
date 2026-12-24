@@ -84,6 +84,13 @@ Caractéristiques des contrats : MES, MNQ et MGC (10 onces, 0,10 = 1 USD) retrou
 | Annonce connue à la date seulement : ignorée par la simulation continue | Actif suspendu ce jour-là, jusqu'à vérification |
 | Messages d'import techniques en anglais | Messages français avec le champ, la valeur et le format attendu |
 
+## Version navigateur
+
+- Premier démarrage d'une vingtaine de secondes, réouverture en moins de dix, environ 200 Mo de mémoire. Une étude du Laboratoire y prend trois à cinq fois plus de temps que sur la version installée.
+- Réglages, journal et imports restent dans le stockage de ce navigateur. Une fenêtre privée, ou l'effacement des données du site, les perd.
+- Aucun appel vers un autre site : les séries publiques sont celles livrées avec la page, à la date affichée.
+- Les nombres sont identiques à ceux de la version installée, à un milliardième près pour le gamma des options : l'arrondi de `exp` et `log` dépend du processeur.
+
 ## Hypothèses à garder en tête
 
 - L'épuisement du Footprint, les horizons modifiés et la liste personnelle d'annonces sont des outils de lecture et d'étude. Leur apport n'est pas démontré.

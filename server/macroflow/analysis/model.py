@@ -81,7 +81,7 @@ def reliability(P, y, days, bins=5, seed=7, B=300):
     """Par classe : tranches fixes, fréquence observée, effectif, intervalle par rééchantillonnage de journées."""
     r = np.random.default_rng(seed)
     ud, di = np.unique(days, return_inverse=True)
-    draws = r.integers(0, len(ud), (B, len(ud)))
+    draws = r.integers(0, len(ud), (B, len(ud))).astype(np.intp)
     cnt = np.stack([np.bincount(x, minlength=len(ud)) for x in draws])
     out = {}
     for c, name in enumerate(SCEN):

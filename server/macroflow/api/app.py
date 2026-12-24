@@ -236,14 +236,17 @@ class Hub:
         """Suivi des niveaux gamma hors de la boucle de décision, seulement si une chaîne est chargée et que l'horloge avance."""
         while not self.closing:
             time.sleep(1)
-            for m, ch in list(self.analysis.chains.items()):
-                rt = self.rts.get(m)
-                if rt and rt.playing:
-                    for i in list(ch):
-                        try:
-                            self.analysis.gex_live(rt, i)
-                        except Exception:             # facultatif : une erreur ici ne doit rien interrompre
-                            pass
+            self.gex_beat()
+
+    def gex_beat(self):
+        for m, ch in list(self.analysis.chains.items()):
+            rt = self.rts.get(m)
+            if rt and rt.playing:
+                for i in list(ch):
+                    try:
+                        self.analysis.gex_live(rt, i)
+                    except Exception:             # facultatif : une erreur ici ne doit rien interrompre
+                        pass
 
     def close(self):
         self.closing = True

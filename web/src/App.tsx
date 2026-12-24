@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { analyse, api, bot, cancelAnalysis, connect, get, go, INSTS, Mode, replay, set, toggleGex, toast, applyAdvice, use, useApi, Any, act, saveUi } from "./store";
+import { analyse, api, ask, bot, cancelAnalysis, connect, get, go, INSTS, Mode, NAV, replay, set, toggleGex, toast, applyAdvice, use, useApi, Any, act, saveUi } from "./store";
 import { cls, dur, ny, num, paris, day, sgn, when } from "./fmt";
-import { Btn, Modal, Seg, Switch } from "./ui";
+import { Btn, Dl, Modal, Seg, Switch } from "./ui";
 import { Markets } from "./views/markets";
 import { AnalysisView, Detail } from "./views/analysis";
 const Lab = lazy(() => import("./views/lab")), Strategy = lazy(() => import("./views/strategy")), Macro = lazy(() => import("./views/macro")), Gex = lazy(() => import("./views/gex")), Data = lazy(() => import("./views/data")), Journal = lazy(() => import("./views/journal")), Flow = lazy(() => import("./views/flow")), Help = lazy(() => import("./views/help"));
@@ -77,9 +77,22 @@ function Palette({ close }: { close: () => void }) {
 function Welcome({ close }: { close: () => void }) {
   const [step, setStep] = useState(false);
   const demo = async () => { close(); go("marches"); await analyse(); };
-  return <Modal title="MACROFLOW" close={close} wide><p className="wl">Simulation de scalping et de day trading sur MES, MNQ et MGC. Tout tourne sur ce poste, sans compte, sans clé et sans ordre réel.</p>
-    <div className="wc"><button onClick={demo}><b>Explorer la démo</b><span>Séance fictive préchauffée, arrêtée avant une annonce. L'analyse des trois actifs se lance aussitôt.</span></button><button onClick={() => { close(); go("donnees"); }}><b>Importer mes données</b><span>Transactions, cotations ou bougies en CSV ou Parquet. Les fichiers restent sur ce poste.</span></button><button onClick={() => { close(); go("conjoncture"); }}><b>Consulter la macro gratuite</b><span>BLS, Census, Réserve fédérale et Trésor américain, seulement quand vous lancez la synchronisation.</span></button></div>
+  return <Modal title="MACROFLOW" close={close} wide><p className="wl">Simulation de scalping et de day trading sur MES, MNQ et MGC. {NAV ? "Tout est calculé dans cette page" : "Tout tourne sur ce poste"}, sans compte, sans clé et sans ordre réel.</p>
+    <div className="wc"><button onClick={demo}><b>Explorer la démo</b><span>Séance fictive préchauffée, arrêtée avant une annonce. L'analyse des trois actifs se lance aussitôt.</span></button><button onClick={() => { close(); go("donnees"); }}><b>Importer mes données</b><span>Transactions, cotations ou bougies en CSV{!NAV && " ou Parquet"}. Les fichiers restent sur ce poste.</span></button><button onClick={() => { close(); go("conjoncture"); }}><b>Consulter la macro gratuite</b><span>{NAV ? "Séries officielles du BLS, du Census, de la Réserve fédérale et du Trésor américain, livrées avec la page." : "BLS, Census, Réserve fédérale et Trésor américain, seulement quand vous lancez la synchronisation."}</span></button></div>
     <Btn sm kind="ghost" onClick={() => setStep(!step)}>Ce que la démo ne prouve pas</Btn>{step && <p className="note">Les prix, volumes et annonces de la démo sont inventés par un générateur. Ils servent à vérifier les calculs et le comportement du bot. Aucun gain affiché ne dit quoi que ce soit d'un marché réel.</p>}</Modal>;
+}
+
+/** Une question à la fois ; le bouton prudent reçoit le focus. */
+function Ask() {
+  const q = use((x) => x.ask);
+  return q && <Modal title="Confirmer" close={() => q.end(false)}><p className="wl">{q.text}</p><div className="row end"><Btn onClick={() => q.end(false)}>Annuler</Btn><Btn kind="on" onClick={() => q.end(true)}>Continuer</Btn></div></Modal>;
+}
+
+function Web({ close }: { close: () => void }) {
+  const zero = async () => { if (await ask("Effacer les réglages, le journal et les fichiers gardés par cette page, puis repartir de la démo ?")) { await NAV!.oublier(); location.reload(); } };
+  return <Modal title="Version navigateur" close={close}><p className="wl">Le moteur Python de MACROFLOW calcule ici, dans cette page. Mêmes règles et mêmes résultats que la version installée. Rien n'est envoyé ailleurs.</p>
+    <Dl items={[["Fonctionne ici", "Démo, replay, analyse, footprint, options, atelier, laboratoire, journal, imports CSV"], ["Gardé dans ce navigateur", "Réglages, journal et fichiers importés, jusqu'à ce que vous les effaciez"], ["Version installée seulement", "Synchronisation des sources publiques, lecture d'un fichier qui grandit, fichiers Parquet"]]} />
+    <div className="row"><a className="btn" href="https://github.com/nathandroppro-collab/macroflow#readme" target="_blank" rel="noreferrer">Installer sur un ordinateur</a><Btn kind="ghost" onClick={zero}>Repartir de zéro</Btn></div></Modal>;
 }
 
 const KIND: Record<string, string> = { major: "Majeure", fomc: "FOMC", high: "Élevée", low: "Secondaire" };
@@ -104,7 +117,7 @@ function Proposals() {
 
 export function App() {
   const s = use((x) => x.s), view = use((x) => x.view), t = use((x) => x.toast), detail = use((x) => x.detail), cal = use((x) => x.cal), link = use((x) => x.link), stopped = use((x) => x.stopped);
-  const [pal, setPal] = useState(false), [wel, setWel] = useState(false), booted = useRef(false);
+  const [pal, setPal] = useState(false), [wel, setWel] = useState(false), [web, setWeb] = useState(false), booted = useRef(false);
   useEffect(() => {
     if (booted.current) return; booted.current = true;
     api("/profile").then((p) => { set({ ui: p, gex: !!p.include_gex, showGex: !!p.show_gex_levels, inst: p.inst ?? "MES", rate: p.rate ?? 50 }); if (!p.seen) setWel(true); connect(p.mode ?? "demo"); }).catch(() => connect("demo"));
@@ -121,7 +134,7 @@ export function App() {
   const m = s?.insts.MES?.macro ?? Object.values(s?.insts ?? {})[0]?.macro, nx = m?.next;
   if (stopped) return <div className="boot off"><h1>MACROFLOW est arrêté</h1><p>Votre état est enregistré. Fermez cet onglet, puis relancez <b>MACROFLOW.cmd</b> pour reprendre au même endroit.</p></div>;
   return <div className="app"><Top />
-    <nav className="rail" aria-label="Fonctions">{groups.map((g) => <div key={g}><h3>{g}</h3>{VIEWS.filter((v) => v[0] === g).map(([, k, c, l]) => <button key={k} aria-current={view === k ? "page" : undefined} onClick={() => go(k)} title={l}><b>{c}</b><span>{l}</span></button>)}</div>)}<button className="kb" onClick={() => setPal(true)}><b>Ctrl K</b><span>Commande</span></button></nav>
+    <nav className="rail" aria-label="Fonctions">{groups.map((g) => <div key={g}><h3>{g}</h3>{VIEWS.filter((v) => v[0] === g).map(([, k, c, l]) => <button key={k} aria-current={view === k ? "page" : undefined} onClick={() => go(k)} title={l}><b>{c}</b><span>{l}</span></button>)}</div>)}<button className="kb" onClick={() => setPal(true)}><b>Ctrl K</b><span>Commande</span></button>{NAV && <button className="web" onClick={() => setWeb(true)}><b>WEB</b><span>Version navigateur</span></button>}</nav>
     <main className={cls(link === "off" && "stale")}>
       {link === "off" && !stopped && <div className="ban">Serveur local injoignable. Les chiffres affichés sont figés ; nouvelle tentative en cours.</div>}
       {s?.error && <div className="ban">Incident du moteur : {s.error}. Entrées bloquées. Rechargez le scénario ou consultez le journal.</div>}
@@ -131,6 +144,6 @@ export function App() {
       {!s ? <Boot /> : <Suspense fallback={<div className="boot">Chargement…</div>}>{V}</Suspense>}
     </main>
     {detail && <Detail />}{cal && s && <CalDrawer />}{pal && <Palette close={() => setPal(false)} />}{wel && s && <Welcome close={() => { setWel(false); saveUi({ seen: true }); }} />}
-    <div className="toast" role="status" aria-live="polite">{t && <div className={t.kind}>{t.text}</div>}</div></div>;
+    {web && <Web close={() => setWeb(false)} />}<Ask /><div className="toast" role="status" aria-live="polite">{t && <div className={t.kind}>{t.text}</div>}</div></div>;
 }
 export { act };

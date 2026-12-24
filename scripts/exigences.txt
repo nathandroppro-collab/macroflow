@@ -1,6 +1,6 @@
 # Une ligne par exigence du cahier des charges : exigence :: où la trouver :: preuves
 # Preuves : NN = assertion du chapitre 13 ; nom = test (sans « test_ ») ; nav:x = parcours dans un vrai navigateur ; doc:X = document ; reel:date = essai réel daté ; ci = machines neuves (Windows, macOS, Linux)
-# « ~ » en tête : dépend d'un accès externe. « - » : implémenté mais non exécuté. « ! » : à faire.
+# « ~ » en tête : dépend d'un accès externe. « - » : implémenté mais non exécuté. « ! » : à faire. « + » : en plus du cahier.
 
 ## 01 | Mission et règles prioritaires
 Suivre un signal, de la transaction qui l'a déclenché jusqu'à son résultat net :: Marchés, Ordres et journal :: 15 16 nav:parcours executions_identifiees_et_transactions_distinctes
@@ -326,3 +326,5 @@ Suivi à quatre états, résultats négatifs conservés, limites de la démonstr
 Chaque exigence reliée à sa preuve, table vérifiée par un test :: TRACABILITE.md :: tracabilite doc:CAHIER_DES_CHARGES.md
 Reprise au premier élément incomplet avec « Continue MACROFLOW » :: PROGRESS.md :: doc:RAPPORT_VALIDATION.md
 ~ Premier lancement sur votre propre PC Windows 10 ou 11 :: INSTALLATION_WINDOWS.md :: doc:INSTALLATION_WINDOWS.md
++ Cockpit complet dans une page web, sans installation : le même serveur, les mêmes résultats, études du Laboratoire et imports CSV compris :: navigateur/, page_navigateur.py :: un_seul_fil_memes_resultats jeux_importes_sans_duckdb entiers_64_bits_partout ci
++ Page autonome : aucun appel vers un autre site, téléchargements contrôlés par empreinte, données gardées dans le navigateur :: navigateur/, page_navigateur.py :: page_sans_secret_ni_dependance_cachee un_seul_fil_memes_resultats ci

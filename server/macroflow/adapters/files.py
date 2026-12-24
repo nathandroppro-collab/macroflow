@@ -362,13 +362,13 @@ class Datasets:
         """{racine: {jour NY: {contrat: volume}}}"""
         m = self.meta(ds)
         kind = "trades" if "trades" in m["files"] else "bars"
-        t = self.table(ds, kind, ("WHERE view IN (0,1) " if kind == "trades" else "") + "GROUP BY 1,2,3", f"root, contract, (t // 3600000000) AS hr, sum({'qty' if kind == 'trades' else 'v'})::BIGINT AS vol")
+        t = self.table(ds, kind, ("WHERE view IN (0,1) " if kind == "trades" else "") + "GROUP BY 1,2,3 ORDER BY 1,2,3", f"root, contract, (t // 3600000000) AS hr, sum({'qty' if kind == 'trades' else 'v'})::BIGINT AS vol")
         out: dict = {}
         for r in t.to_pylist():
             d = ny_date(r["hr"] * 3600 * SEC)
             x = out.setdefault(r["root"], {}).setdefault(d, {})
             x[r["contract"]] = x.get(r["contract"], 0) + r["vol"]
-        return out
+        return {r: out[r] for r in ROOTS if r in out}          # ordre fixe, quel que soit celui de la base
 
     def calendar(self, ds):
         m = self.meta(ds)

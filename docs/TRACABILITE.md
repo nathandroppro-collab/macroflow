@@ -4,7 +4,7 @@
 
 Chaque exigence du [cahier des charges](CAHIER_DES_CHARGES.md), l'endroit où la voir et ce qui la prouve. « n° 12 » désigne l'une des 40 assertions du chapitre 13. Les autres liens mènent au test qui vérifie la règle.
 
-**285 exigences** : 278 exécutées et vérifiées, 0 implémentées mais non exécutées, 0 à faire, 7 dépendent d'un accès externe.
+**285 exigences** : 278 exécutées et vérifiées, 0 implémentées mais non exécutées, 0 à faire, 7 dépendent d'un accès externe. S'y ajoutent 2 fonctions hors cahier.
 
 « Exécuté et vérifié » veut dire que les tests cités passent dans la dernière exécution du [rapport de validation](RAPPORT_VALIDATION.md), sur données fictives sauf mention d'un essai réel. Cela ne dit rien d'un gain sur un marché réel : voir [LIMITES.md](LIMITES.md).
 
@@ -392,3 +392,5 @@ Chaque exigence du [cahier des charges](CAHIER_DES_CHARGES.md), l'endroit où la
 | Chaque exigence reliée à sa preuve, table vérifiée par un test | TRACABILITE.md | [tracabilite](../tests/test_93_conformite.py), [CAHIER_DES_CHARGES.md](CAHIER_DES_CHARGES.md) | exécuté et vérifié |
 | Reprise au premier élément incomplet avec « Continue MACROFLOW » | PROGRESS.md | [RAPPORT_VALIDATION.md](RAPPORT_VALIDATION.md) | exécuté et vérifié |
 | Premier lancement sur votre propre PC Windows 10 ou 11 | INSTALLATION_WINDOWS.md | [INSTALLATION_WINDOWS.md](INSTALLATION_WINDOWS.md) | **dépend d'un accès externe** |
+| Cockpit complet dans une page web, sans installation : le même serveur, les mêmes résultats, études du Laboratoire et imports CSV compris | navigateur/, page_navigateur.py | [un seul fil memes resultats](../tests/test_94_navigateur.py), [jeux importes sans duckdb](../tests/test_94_navigateur.py), [entiers 64 bits partout](../tests/test_94_navigateur.py), [machines neuves, Windows, macOS et Linux](RAPPORT_VALIDATION.md) | **en plus du cahier**, exécuté et vérifié |
+| Page autonome : aucun appel vers un autre site, téléchargements contrôlés par empreinte, données gardées dans le navigateur | navigateur/, page_navigateur.py | [page sans secret ni dependance cachee](../tests/test_94_navigateur.py), [un seul fil memes resultats](../tests/test_94_navigateur.py), [machines neuves, Windows, macOS et Linux](RAPPORT_VALIDATION.md) | **en plus du cahier**, exécuté et vérifié |

@@ -24,7 +24,7 @@ def summarize(trades: list, equity: list, start_equity: int, session_minutes: in
     ci = None
     if len(days) >= 5:
         r = np.random.default_rng(seed)
-        S = np.array([sum(v) for v in days.values()]); N = np.array([len(v) for v in days.values()])
+        S = np.array([sum(v) for v in days.values()], np.int64); N = np.array([len(v) for v in days.values()], np.int64)
         ix = r.integers(0, len(S), (1000, len(S)))
         m = S[ix].sum(1) / N[ix].sum(1)
         ci = [float(np.quantile(m, .025)), float(np.quantile(m, .975))]

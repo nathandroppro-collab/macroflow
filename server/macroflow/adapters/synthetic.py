@@ -125,7 +125,7 @@ def simulate(root, start_us, segs, p0, r, n_slots=390, slot0=0, vscale=1.0, vwap
         spread = s.spread or sp0
         bid = np.floor(mid - (spread - 1) / 2).astype(np.int64)
         ask = bid + spread
-        qt = t0 + np.arange(60) * SEC + r.integers(1_000, 400_000, 60)
+        qt = t0 + np.arange(60, dtype=np.int64) * SEC + r.integers(1_000, 400_000, 60)      # 64 bits explicites : microsecondes
         qt[0] = t0 + 1_000
         if s.quotes:
             acc["qt"].append(qt); acc["qb"].append(bid); acc["qa"].append(ask)
@@ -133,7 +133,7 @@ def simulate(root, start_us, segs, p0, r, n_slots=390, slot0=0, vscale=1.0, vwap
         nt = r.poisson(.95 * max(.6, min(3.0, s.vol ** 1.6)), 60)
         if nt.sum() == 0:
             nt[30] = 1
-        idx = np.repeat(np.arange(60), nt)
+        idx = np.repeat(np.arange(60, dtype=np.int64), nt.astype(np.intp))
         k = len(idx)
         tt = t0 + idx * SEC + r.integers(420_000, 999_000, k)
         o = np.argsort(tt, kind="stable")
@@ -264,7 +264,7 @@ def load_minutes(st, tk: Ticks):
         m.v, m.n = int(q.sum()), b - a
         m.pv, m.p2v = int((p * q).sum()), int((p * p * q).sum())
         n = m.h - m.l + 1
-        cb, cs, cu = (np.bincount(p[s == k] - m.l, q[s == k], n).astype(np.int64) for k in (1, -1, 0))
+        cb, cs, cu = (np.bincount((p[s == k] - m.l).astype(np.intp), q[s == k], n).astype(np.int64) for k in (1, -1, 0))
         m.buy, m.sell, m.unk = int(cb.sum()), int(cs.sum()), int(cu.sum())
         run = np.cumsum(q * s)
         m.dh, m.dl = max(0, int(run.max())), min(0, int(run.min()))

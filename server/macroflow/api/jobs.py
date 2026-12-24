@@ -1,7 +1,7 @@
 """Tâches longues (backtests, optimisation, modèles) dans des processus séparés du moteur et de l'interface."""
 from __future__ import annotations
 import os, threading, time, uuid, multiprocessing as mp
-from concurrent.futures import BrokenExecutor, ProcessPoolExecutor, as_completed
+from concurrent.futures import BrokenExecutor, FIRST_EXCEPTION, ProcessPoolExecutor, wait as gather
 from multiprocessing.connection import wait
 from ..backtest import runner as R
 from ..config import digest
@@ -94,31 +94,43 @@ class Jobs:
                 self.seen[x["id"]] = {"en cours": "interrompu", "échec": "échec"}.get(self.common.job_status(x["id"]), "archivé")
         return sorted(mem + [{**x, "title": x["kind"], "status": self.seen[x["id"]]} for x in old], key=lambda x: -x["created"])[:40]
 
-    def _bg(self, job, fn):
+    def _lead(self, steps, end):
+        """Mène une étude en tâche de fond. `steps` rend, à chaque étape, les calculs à attendre ; `end(erreur ou None)` la conclut."""
         def go():
             try:
-                fn()
-                job["status"] = "terminé"
+                for fs in steps:
+                    gather(fs, return_when=FIRST_EXCEPTION)
             except Exception as ex:
+                return end(ex)
+            end(None)
+        threading.Thread(target=go, daemon=True).start()
+
+    def _bg(self, job, steps):
+        def end(ex):
+            if ex is None:
+                job["status"] = "terminé"
+            else:
                 if self.closing:                      # arrêt demandé : l'étude restera « interrompue »
                     return
-                import traceback; traceback.print_exc()
+                import traceback; traceback.print_exception(ex)
                 if isinstance(ex, BrokenExecutor):
                     self.pool = None                  # un processus interrompu ne condamne pas les études suivantes
                 job["status"], job["error"] = "échec", f"{type(ex).__name__} : {ex}"
             job["seconds"] = round(time.time() - job["created"], 1)
             if not self.closing:
                 self.common.job_put(job["id"], job["kind"], job)
-        threading.Thread(target=go, daemon=True).start()
+        self._lead(steps, end)
         return job["id"]
 
     def _all(self, job, specs):
-        res = [None] * len(specs)
-        fs = {self._pool().submit(_spec, s): i for i, s in enumerate(specs)}
-        for f in as_completed(fs):
-            res[fs[f]] = f.result()
+        """Étape d'étude : `res = yield from self._all(...)`. L'avancement compte chaque variante terminée."""
+        def one(f):
             job["done"] += 1
-        return res
+        fs = [self._pool().submit(_spec, s) for s in specs]
+        for f in fs:
+            f.add_done_callback(one)
+        yield fs
+        return [f.result() for f in fs]
 
     def backtest(self, plan, base, title):
         specs = R.PLANS[plan](base)
@@ -126,7 +138,7 @@ class Jobs:
         job["request"] = {"source": base["source"], "sessions": base["sessions"], "config": digest(base["doc"]), "variants": len(specs)}
 
         def go():
-            job["results"] = self._all(job, specs)
+            job["results"] = yield from self._all(job, specs)
             if plan == "exits":
                 e = [[(t["trade_id"], t["entries"]) for t in sorted(r["trades"], key=lambda t: t["trade_id"])] for r in job["results"][:3]]
                 job["same_entries"] = e[0] == e[1] == e[2]
@@ -134,16 +146,17 @@ class Jobs:
                 job["macro"] = R.macro_report(job["results"])
             for r in job["results"]:
                 r.pop("signal_list", None)
-        return self._bg(job, go)
+        return self._bg(job, go())
 
     def study(self, base):
         """Réactions historiques par famille d'annonce."""
         job = self._new("study", "Réactions historiques aux annonces", 1)
 
         def go():
-            job["results"] = self._pool().submit(_study, base).result()
-            job["done"] = 1
-        return self._bg(job, go)
+            f = self._pool().submit(_study, base)
+            yield [f]
+            job["results"], job["done"] = f.result(), 1
+        return self._bg(job, go())
 
     def walkforward(self, base, train=60, test=20):
         """Validation glissante : réglages choisis sur l'apprentissage, mesurés sur les séances suivantes."""
@@ -158,15 +171,15 @@ class Jobs:
         def go():
             per = lambda d: {"from": str(d[0]), "to": str(d[-1])}
             tr = [dict(base, label=f"{i}|{k}", doc=R.with_values(base["doc"], **g), **per(a)) for i, (a, _) in enumerate(W) for k, g in enumerate(R.WF_GRID)]
-            res = self._all(job, tr)
+            res = yield from self._all(job, tr)
             n = len(R.WF_GRID)
             best = [max(range(n), key=lambda k: R.robust_score(res[i * n + k])) for i in range(len(W))]
-            te = self._all(job, [dict(base, label=f"Test {i + 1} · " + " ".join(f"{a}={b:g}" for a, b in R.WF_GRID[best[i]].items()), doc=R.with_values(base["doc"], **R.WF_GRID[best[i]]), **per(b)) for i, (_, b) in enumerate(W)])
+            te = yield from self._all(job, [dict(base, label=f"Test {i + 1} · " + " ".join(f"{a}={b:g}" for a, b in R.WF_GRID[best[i]].items()), doc=R.with_values(base["doc"], **R.WF_GRID[best[i]]), **per(b)) for i, (_, b) in enumerate(W)])
             job["windows"] = [{"train": per(a), "test": per(b), "selected": R.WF_GRID[best[i]], "train_r": res[i * n + best[i]]["metrics"]["mean_r"], "train_trades": res[i * n + best[i]]["metrics"]["trades"], "test_r": te[i]["metrics"]["mean_r"], "test_trades": te[i]["metrics"]["trades"], "test_net": te[i]["metrics"]["net"]} for i, (a, b) in enumerate(W)]
             for r in te:
                 r.pop("signal_list", None)
             job["results"] = te
-        return self._bg(job, go)
+        return self._bg(job, go())
 
     def _days(self, base):
         if base["source"] == "synthetic":
@@ -191,17 +204,19 @@ class Jobs:
 
     def _final(self, i, job):
         def go():
-            try:
-                r = self._pool().submit(_spec, dict(job["base"], label="Test final · " + job["selected"]["label"], doc=R.with_values(job["base"]["doc"], **job["selected"]["grid"]), **job["test_period"])).result()
-                r.pop("signal_list", None)
-                job["test"] = r
-            except Exception as ex:
-                if self.closing:                      # reprise à la prochaine consultation
-                    return
+            f = self._pool().submit(_spec, dict(job["base"], label="Test final · " + job["selected"]["label"], doc=R.with_values(job["base"]["doc"], **job["selected"]["grid"]), **job["test_period"]))
+            yield [f]
+            r = f.result()
+            r.pop("signal_list", None)
+            job["test"] = r
+
+        def end(ex):
+            if self.closing:                          # reprise à la prochaine consultation
+                return
+            if ex is not None:
                 job["test"] = f"échec : {type(ex).__name__}"
-            if not self.closing:
-                self.common.job_put(i, job["kind"], job)
-        threading.Thread(target=go, daemon=True).start()
+            self.common.job_put(i, job["kind"], job)
+        self._lead(go(), end)
 
     def optimize(self, base):
         days = self._days(base)
@@ -217,18 +232,18 @@ class Jobs:
         job["variants_tried"], job["base"] = len(specs), base
 
         def go():
-            r = self._all(job, specs)
+            r = yield from self._all(job, specs)
             for x in r:
                 x.pop("signal_list", None)
             job["results"] = r
             sc = R.robust_score
             top = sorted(range(len(r)), key=lambda i: -sc(r[i]))[:3]
-            v = self._all(job, [dict(specs[i], label="Validation · " + specs[i]["label"], **{"from": str(val[0]), "to": str(val[-1])}) for i in top])
+            v = yield from self._all(job, [dict(specs[i], label="Validation · " + specs[i]["label"], **{"from": str(val[0]), "to": str(val[-1])}) for i in top])
             best = max(range(len(top)), key=lambda k: sc(v[k]))
             job["validation"] = v
             job["selected"] = {"grid": specs[top[best]]["grid"], "label": specs[top[best]]["label"], "note": "Sélection sur la validation seulement. Le test final n'a pas été lu."}
             job["test_period"] = {"from": str(test[0]), "to": str(test[-1])}
-        return self._bg(job, go)
+        return self._bg(job, go())
 
     def models(self, base, origin, insts, horizons, gex=False):
         """Modèle à six indicateurs et, sur demande, modèle enrichi évalué sur exactement les mêmes fenêtres."""
@@ -239,10 +254,11 @@ class Jobs:
         keep = ("name", "inst", "horizon", "minutes", "eligible", "reasons", "n", "sessions", "brier", "brier_ref", "logloss", "logloss_ref", "classes", "temperature", "reliability", "test_end", "features", "l2", "software", "gain_floor")
 
         def go():
-            fs = {self._pool().submit(_examples, base, h, gex): h for h in horizons}
+            fs = [(h, self._pool().submit(_examples, base, h, gex)) for h in horizons]
             job["comparisons"] = []
-            for f in as_completed(fs):
-                h, rows = fs[f], f.result()
+            for h, f in fs:
+                yield [f]
+                rows = f.result()
                 for i in insts:
                     L = rows.get(i, [])
                     kw = dict(inst=i, horizon=h, doc=base["doc"], origin=origin)
@@ -265,16 +281,17 @@ class Jobs:
                             d["coef"] = [[round(c, 4) for c in row] for row in x["coef"]]
                         job["results"].append(d)
                 job["done"] += 1
-        return self._bg(job, go)
+        return self._bg(job, go())
 
     def ohlcv(self, dsid, doc):
         from ..engine.factory import VAR
         job = self._new("ohlcv", "Variante OHLCV simplifiée", 1)
 
         def go():
-            job["results"] = self._pool().submit(_ohlcv, str(VAR), dsid, doc).result()
-            job["done"] = 1
-        return self._bg(job, go)
+            f = self._pool().submit(_ohlcv, str(VAR), dsid, doc)
+            yield [f]
+            job["results"], job["done"] = f.result(), 1
+        return self._bg(job, go())
 
     def close(self):
         """Arrêt immédiat, sans attendre les calculs en cours ni laisser de processus derrière."""

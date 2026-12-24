@@ -101,4 +101,4 @@ def test_tracabilite():
         assert req[0] in "~-!" or any(not p.startswith("doc:") for p in proof) or ch in ("14", "04 A"), f"{req} : aucune preuve exécutée"
     assert [c for c in dict.fromkeys(r[0] for r in R)] == ["01", "02", "03", "04", "04 A", "04 B", "05", "05 A", "05 B", "06", "06 A", "07", "08", "09", "10", "11", "11 A", "12", "13", "14"] and num == set(range(1, 41))
     assert not (left := T - used), f"tests sans exigence : {sorted(left)}"
-    doc = (ROOT / "docs/TRACABILITE.md").read_text("utf-8"); assert all(r[1].lstrip("~-! ").replace("|", "\\|") in doc for r in R), "docs/TRACABILITE.md à régénérer : python scripts/generer_docs.py"
+    doc = (ROOT / "docs/TRACABILITE.md").read_text("utf-8"); assert all(r[1].lstrip("~-!+ ").replace("|", "\\|") in doc for r in R), "docs/TRACABILITE.md à régénérer : python scripts/generer_docs.py"
