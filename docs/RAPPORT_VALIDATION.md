@@ -10,11 +10,10 @@ MACROFLOW, 24/12/2026 12:43. 4 cœurs, x86_64, Linux (Ubuntu 24.04), Python 3.12
 
 | Système | Date | Python | Réussis | Échecs | Non exécutés |
 |---|---|---|---|---|---|
-| Linux, machine neuve de GitHub | 24/12/2026 11:38 | 3.14.11 | 127 | 0 | 0 |
-| Windows Server 2025, machine neuve de GitHub, PowerShell 5.1 | 24/12/2026 11:38 | 3.12.10 | 127 | 0 | 0 |
-| macOS 26, processeur Apple, machine neuve de GitHub (version précédant l'ajout des fichiers du BEA) | 24/12/2026 11:29 | 3.12.10 | 124 | 0 | 0 |
+| macOS 26, processeur Apple, machine neuve de GitHub (version de 11:13, avant les ajouts du jour) | 24/12/2026 11:29 | 3.12.10 | 124 | 0 | 0 |
 | Linux (Ubuntu 24.04) | 24/12/2026 12:43 | 3.12.3 | 253 | 0 | 0 |
-
+| Linux, machine neuve de GitHub | 24/12/2026 12:51 | 3.14.11 | 253 | 0 | 0 |
+| Windows Server 2025, machine neuve de GitHub, PowerShell 5.1 | 24/12/2026 12:54 | 3.12.10 | 253 | 0 | 0 |
 
 ## Les 40 assertions obligatoires
 

@@ -44,9 +44,10 @@ Dernière mise à jour : 24 décembre 2026. Pour reprendre, dites « Continue MA
 | 11, 11 A | Backtest, sélecteurs d'actifs, de version et de période, drawdown tracé, stress, ablation, validation glissante, test scellé, apport macro avec retards | ✅ | `test_60`, `test_99`, `test_laboratoire_bornes_drawdown_export`, `test_publication_et_reception_en_retard`, sur données fictives |
 | 12 | Modules, API, canaux WebSocket, sécurité locale | ✅ | `test_canaux_separes_et_analyse_en_direct`, `test_securite_locale` |
 | 13 | Les 40 assertions, et chaque valeur initiale du texte comparée au profil livré | ✅ | [RAPPORT_VALIDATION.md](docs/RAPPORT_VALIDATION.md) ; `test_93` |
-| 14 | Vrai Windows (Server 2025) : `MACROFLOW.cmd`, scripts avec Windows PowerShell 5.1, 127 tests, navigateur | ✅ | [exécution du 24/12/2026](https://github.com/nathandroppro-collab/macroflow/actions/runs/51576095225) |
+| 14 | Vrai Windows (Server 2025) : `MACROFLOW.cmd`, scripts avec Windows PowerShell 5.1, 253 tests, navigateur | ✅ | [exécution du 24/12/2026](https://github.com/nathandroppro-collab/macroflow/actions/runs/51587571850) |
 | 14 | Linux avec Python 3.12 et 3.14 | ✅ | même exécution, et rapport de validation |
-| 14 | macOS, processeur Apple : archive, 124 tests, navigateur | ✅ | [exécution du 24/12/2026](https://github.com/nathandroppro-collab/macroflow/actions/runs/51573097896) |
+| 14 | macOS, processeur Apple : archive, 124 tests, navigateur, sur la version de 11:13 | ✅ | [exécution du 24/12/2026](https://github.com/nathandroppro-collab/macroflow/actions/runs/51573097896). Depuis, GitHub n'a pas fourni de machine macOS gratuite : la version actuelle attend cette vérification |
+| 14 | Traçabilité : 284 exigences reliées à leur preuve, contrôlées par un test | ✅ | [TRACABILITE.md](docs/TRACABILITE.md), `test_tracabilite` |
 | 14 | Votre PC, Windows 10 ou 11 édition courante | 🔶 | à lancer chez vous |
 | 14 | Archive ZIP, extraite et lancée dans un dossier neuf | ✅ | voir « Tests effectués » |
 

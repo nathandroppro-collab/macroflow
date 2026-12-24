@@ -79,5 +79,32 @@
     "kb": 6.8379
    }
   }
+ },
+ {
+  "date": "24/12/2026 12:47",
+  "note": "trous de données et contrôles pendant l'attente, même machine que les deux lignes précédentes",
+  "version": "2.3.0",
+  "materiel": "4 cœurs, x86_64, Linux, Python 3.12.3",
+  "p99": [
+   0.147,
+   0.388,
+   0.906
+  ],
+  "analyse_p95": 21.0,
+  "froid_s": 6.72,
+  "cpu": {
+   "50": {
+    "nav": 0.4686,
+    "srv": 0.0656,
+    "frames": 37.5549,
+    "kb": 27.2115
+   },
+   "250": {
+    "nav": 0.2279,
+    "srv": 0.0416,
+    "frames": 8.3175,
+    "kb": 7.1036
+   }
+  }
  }
 ]
