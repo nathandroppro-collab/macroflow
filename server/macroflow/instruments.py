@@ -1,5 +1,6 @@
 """Référentiel d'instruments et changement d'échéance. Aucune échéance réelle n'est codée ici."""
 from __future__ import annotations
+import re
 from dataclasses import dataclass, field, asdict
 from datetime import date
 
@@ -70,6 +71,29 @@ class Contract:
         d["last_trade"] = str(self.last_trade) if self.last_trade else None
         d["first_notice"] = str(self.first_notice) if self.first_notice else None
         return d
+
+
+MOIS = {c: i for i, c in enumerate("FGHJKMNQUVXZ", 1)}
+
+
+def month_of(symbol: str, near: int) -> str:
+    """Mois d'échéance lu dans un symbole (« MESH26 », « MES 03-26 », « MNQU6 »), en AAAA-MM ; chaîne vide s'il n'y figure pas. near : année des données, pour un millésime à un chiffre."""
+    s = symbol.upper().strip()
+    if m := re.search(r"^M(?:ES|NQ|GC) ?(\d\d)-(\d\d)$", s):
+        return f"20{m[2]}-{m[1]}" if 1 <= int(m[1]) <= 12 else ""
+    if m := re.search(r"^M(?:ES|NQ|GC)([FGHJKMNQUVXZ])(\d{1,2})$", s):
+        y = 2000 + int(m[2]) if len(m[2]) == 2 else min((near // 10 * 10 + int(m[2]) + d for d in (-10, 0, 10)), key=lambda y: abs(y - near))
+        return f"{y}-{MOIS[m[1]]:02d}"
+    return ""
+
+
+def expected_last_trade(symbol: str, near: int) -> date | None:
+    """Troisième vendredi du mois d'échéance pour MES et MNQ : une proposition, à comparer à la fiche du CME. Rien pour MGC, dont la règle a changé."""
+    m = month_of(symbol, near)
+    if not m or symbol.upper().startswith("MGC"):
+        return None
+    y, k = map(int, m.split("-"))
+    return date(y, k, 15 + (4 - date(y, k, 15).weekday()) % 7)
 
 
 def demo_contract(root: str) -> Contract:

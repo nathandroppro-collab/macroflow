@@ -39,7 +39,7 @@ Identifiant fournisseur, mois, dernière négociation, première notification, l
 Donnée critique absente : automatisation bloquée sur le contrat :: Contrats suivis :: fiche_des_contrats flux_differe_etiquete
 Contrats fictifs évidents MES-DEMO, MNQ-DEMO, MGC-DEMO :: démo :: 19
 Échéances admissibles listées, contrat au plus fort volume, deux séances de domination :: Imports, Échéances :: 11 changement_d_echeance_dans_un_jeu echeances_admissibles_listees
-Exclusion cinq jours de marché avant la première date limite, prioritaire ; passage forcé ; aucune échéance admissible :: Imports, Échéances :: 11 echeances_admissibles_listees
+Exclusion cinq jours de marché avant la première date limite, prioritaire ; passage forcé ; aucune échéance admissible :: Imports, Échéances :: 11 echeances_admissibles_listees symboles_et_echeances
 Jamais de retour à une échéance plus ancienne, jamais de série ajustée, historique propre à la nouvelle échéance :: moteur :: 11 changement_d_echeance_dans_un_jeu
 Profils initiaux MES, MNQ et MGC, modifiables indépendamment :: config/, atelier :: valeurs_initiales_du_cahier_des_charges interfaces_et_profil_en_fichiers 34
 Comparaison avec une configuration commune, à coûts et séances égaux :: Laboratoire, Seuils par actif ou communs :: seuils_communs_a_couts_egaux
@@ -52,7 +52,7 @@ Calendrier inconnu : automatisation bloquée ; la démo a son propre calendrier 
 Temps en UTC, heure du marché et heure de Paris affichées, fuseaux IANA :: barre persistante :: 11 20 nav:parcours
 Barres [début, fin[ ; seuls les événements reçus et les barres closes sont donnés au moteur :: moteur :: 11 15
 Ordre des égalités d'horodatage documenté :: METHODES.md :: 15 doc:METHODES.md
-Assistant CSV et Parquet : exemples, prévisualisation, fuseau, colonnes détectées, erreurs par ligne :: Imports :: nav:imports messages_d_import_en_francais petit_jeu_verifiable_a_la_main
+Assistant CSV et Parquet : exemples, prévisualisation, fuseau, colonnes détectées, erreurs par ligne :: Imports :: nav:imports controle_du_fuseau messages_d_import_en_francais petit_jeu_verifiable_a_la_main
 Schémas transactions, cotations, bougies et métadonnées :: Imports, modèles CSV :: petit_jeu_verifiable_a_la_main autres_exemples
 Réception absente : latence supposée annoncée, réception reconstruite :: rapport d'import :: anomalies_signalees import_niveau_a_identique_au_moteur_direct
 Données retardées signalées :: badge, Sources et latence :: flux_differe_etiquete
@@ -328,3 +328,5 @@ Reprise au premier élément incomplet avec « Continue MACROFLOW » :: PROGRESS
 ~ Premier lancement sur votre propre PC Windows 10 ou 11 :: INSTALLATION_WINDOWS.md :: doc:INSTALLATION_WINDOWS.md
 + Cockpit complet dans une page web, sans installation : le même serveur, les mêmes résultats, études du Laboratoire et imports CSV compris :: navigateur/, page_navigateur.py :: un_seul_fil_memes_resultats jeux_importes_sans_duckdb entiers_64_bits_partout ci
 + Page autonome : aucun appel vers un autre site, téléchargements contrôlés par empreinte, données gardées dans le navigateur :: navigateur/, page_navigateur.py :: page_sans_secret_ni_dependance_cachee un_seul_fil_memes_resultats ci
++ Exports de NinjaTrader et de Sierra Chart lus tels quels : contrat, sens et cotations tirés du fichier, hypothèses affichées avant l'import :: Imports :: export_ninjatrader_de_bout_en_bout fichier_sierra_puis_bot nav:imports
++ Fichiers de plusieurs millions de lignes lus par blocs, avec exactement les mêmes contrôles que ligne par ligne :: Imports :: lecture_par_blocs_identique

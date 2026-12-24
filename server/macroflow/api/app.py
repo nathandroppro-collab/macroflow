@@ -1,6 +1,6 @@
 """Serveur local MACROFLOW. Écoute sur la boucle locale, sans compte, sans clé, sans passerelle d'exécution réelle."""
 from __future__ import annotations
-import asyncio, csv, io, json, os, platform, shutil, sqlite3, tempfile, threading, time, uuid
+import asyncio, csv, io, json, os, platform, re, shutil, sqlite3, tempfile, threading, time, uuid
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -15,13 +15,13 @@ from pydantic import BaseModel, Field, ConfigDict
 from typing import Literal
 from .. import __version__
 from ..config import schema, validate, ConfigError, effective, digest, default_doc, FAMILIES, with_values
-from ..instruments import SPECS, ROOTS, demo_contract
+from ..instruments import SPECS, ROOTS, demo_contract, expected_last_trade, month_of
 from ..timeutil import SEC, MIN, iso, at, parse_iso, to_us, NY, hm, zone, number, ny_date
 from ..storage.db import ModeDB, CommonDB
 from ..engine.factory import VAR
 from ..adapters.scenarios import SCENARIOS
 from ..adapters.synthetic import DEMO_DAY
-from ..adapters import files as FL
+from ..adapters import files as FL, formats as FM
 from ..telemetry.meter import Meter
 from ..analysis.service import AnalysisService
 from ..macro_releases import sources as MS
@@ -31,11 +31,15 @@ from ..gex import core as G
 from ..backtest import runner as R
 from .runtime import Runtime, MODES
 from .jobs import Jobs
+try:
+    from ..adapters import bulk as BK
+except ImportError:                                  # version navigateur : ni lecteur CSV d'Arrow, ni DuckDB ; lecture ligne par ligne
+    BK = None
 
 ROOT = Path(__file__).resolve().parents[3]
 DIST = ROOT / "web" / "dist"
 Mode = Literal["demo", "replay", "paper"]
-MAX_UPLOAD = 2 << 30
+MAX_UPLOAD = 8 << 30
 Inst = Literal["MES", "MNQ", "MGC"]
 
 
@@ -135,6 +139,8 @@ class ImportIn(M):
     calendar: dict | None = None
     sequence_contiguous: bool = False
     fictive: bool = False
+    since: str | None = Field(None, max_length=10)
+    keep_timezone: bool = False
 
 
 class MacroIn(M):
@@ -161,6 +167,7 @@ class Hub:
         self.fetch = MS.Fetcher(var / "cache" / "sources")
         self.fetch.contact = self.common.get("macro_contact", "")
         self.fetch.enabled = set(self.common.get("macro_options", []))
+        self.importing: dict | None = None
         self.uploads = var / "tmp"
         self.uploads.mkdir(parents=True, exist_ok=True)
         self.sync = {"running": False, "report": None, "at": None, "auto_min": self.common.get("macro_auto", 0)}
@@ -771,19 +778,19 @@ def create_app(var: Path | None = None) -> FastAPI:
     async def imp_validate(file: UploadFile = File(...)):
         """Reçoit un fichier et renvoie l'aperçu, le type reconnu et l'association proposée des colonnes. Le fichier reste sur le poste."""
         ext = Path(file.filename or "").suffix.lower()
-        if ext not in (".csv", ".txt", ".parquet", ".pq", ".ics", ".zip"):
-            raise ValueError("Formats acceptés : CSV, Parquet et ICS, ou ZIP officiel de la Réserve fédérale pour une série")
+        if ext not in (".csv", ".txt", ".parquet", ".pq", ".ics", ".zip", ".scid"):
+            raise ValueError("Formats acceptés : CSV, TXT, Parquet, SCID et ICS, ou ZIP officiel de la Réserve fédérale pour une série")
         for old in hub.uploads.glob("*"):
-            if time.time() - old.stat().st_mtime > 86400:
+            if time.time() - old.stat().st_mtime > (600 if old.suffix in (".valide", ".cotations", ".part") else 86400):
                 old.unlink(missing_ok=True)
-        tok = uuid.uuid4().hex + ext
+        tok = f"{uuid.uuid4().hex}-{re.sub(r'[^A-Za-z0-9 ._!-]', '_', Path(file.filename or '').stem)[:80]}{ext}"          # le nom d'origine peut donner le contrat
         size = 0
         with (hub.uploads / tok).open("wb") as f:
             while b := await file.read(1 << 20):
                 size += len(b)
                 if size > MAX_UPLOAD:
                     f.close(); (hub.uploads / tok).unlink()
-                    raise ValueError("Fichier trop volumineux : 2 Go au maximum, découpez-le par période")
+                    raise ValueError("Fichier trop volumineux : 8 Go au maximum, découpez-le par période")
                 f.write(b)
         if ext == ".ics":
             ev = MS.decode_ics((hub.uploads / tok).read_bytes())
@@ -794,7 +801,11 @@ def create_app(var: Path | None = None) -> FastAPI:
         with (hub.uploads / tok).open("rb") as f:
             if f.read(len(FLAT)) == FLAT:
                 return {"token": tok, "kind": "bea_flat", "name": file.filename}
-        return {"token": tok, "name": file.filename, **await asyncio.to_thread(FL.preview, hub.uploads / tok)}
+        v = await asyncio.to_thread(FL.preview, hub.uploads / tok)
+        con = (v["mapping"].get("instrument_id") or "")
+        syms = {con[1:]} if con.startswith("=") else {str(r.get(con) or "").strip() for r in v["sample"]}
+        near = date.today().year
+        return {"token": tok, "name": file.filename, **v, "size": size, "contracts": {s: {"last_trade": str(d) if (d := expected_last_trade(s, near)) else None} for s in sorted(syms) if FL.root_of(s)}}
 
     def _upload(tok):
         p = hub.uploads / Path(tok).name
@@ -806,12 +817,29 @@ def create_app(var: Path | None = None) -> FastAPI:
     def imports(b: ImportIn):
         """Contrôle ligne par ligne puis enregistre le fichier dans un jeu local."""
         p = _upload(b.token)
-        miss = [f for f in FL.KINDS[b.kind]["req"] if not b.mapping.get(f)]
+        miss = [f for f in FL.KINDS[b.kind]["req"] if (b.mapping.get(f) or "=") == "="]
         if miss:
             raise ValueError("Colonnes à associer : " + ", ".join(miss))
-        cols, rep = FL.parse(p, b.kind, b.mapping, b.timezone)
+        fmt = FM.recognise(p) if p.suffix.lower() not in (".parquet", ".pq") else None
+        since, cols = parse_iso(b.since, NY, "depuis le") if b.since else None, None
+        hub.importing = {"part": 0.0, "name": b.name}
+        try:
+            if BK is not None and BK.usable(p, b.kind, fmt):
+                try:
+                    cols = hub.uploads / f"{uuid.uuid4().hex}.valide"
+                    rep = BK.run(p, b.kind, b.mapping, b.timezone, cols, since, lambda x: hub.importing.update(part=round(x, 3)))
+                except BK.Correction:
+                    cols = None
+            if cols is None:
+                cols, rep = FL.parse(p, b.kind, b.mapping, b.timezone, since=since)
+        finally:
+            hub.importing = None
+        joined = rep.pop("joined", None)
         if not rep["valid"]:
             return JSONResponse({"ok": False, "report": rep, "error": "Aucune ligne valide"}, 422)
+        z = rep.get("timezone") or {}
+        if z.get("ok") is False and not b.fictive and not b.keep_timezone:       # rien n'est enregistré tant que le fuseau n'est pas confirmé
+            return {"ok": False, "timezone": z}
         if b.kind == "trades":
             if b.sequence_contiguous and not rep["sequence"]["numbered"]:
                 raise ValueError("Numérotation continue déclarée, mais aucun numéro de séquence n'a été lu : associez la colonne « sequence »")
@@ -825,8 +853,24 @@ def create_app(var: Path | None = None) -> FastAPI:
             from ..calendars.market import MarketCalendar
             MarketCalendar.from_dict(cal)
         m = hub.data.save(b.name, b.kind, cols, rep, {"source": b.source, "rights": b.rights, "signed_by_source": b.signed_by_source, "delay_s": b.delay_s, "contracts": b.contracts, "calendar": cal, "sequence_contiguous": b.sequence_contiguous, "fictive": b.fictive, "provenance": p.name[-12:]}, b.dataset)
+        if joined and joined["rows"]:                # bid et ask notés avec chaque transaction : cotations du même jeu
+            q = joined.pop("cols")
+            m = hub.data.save(b.name, "quotes", q, {"kind": "quotes", "valid": joined["rows"], "errors": 0, "warnings": {}, "joined": True, **joined}, {}, m["id"])
+            rep["joined"] = joined
         p.unlink(missing_ok=True)
         return {"ok": True, "report": {k: v for k, v in rep.items() if k != "holes"}, "dataset": m}
+
+    @app.get("/imports/contract")
+    def import_contract(symbol: str = Query(max_length=40)):
+        """Actif, mois d'échéance et date de dernière négociation proposée d'un symbole saisi à la main."""
+        s = symbol.strip()
+        d = expected_last_trade(s, date.today().year)
+        return {"symbol": s, "root": FL.root_of(s), "month": month_of(s, date.today().year), "last_trade": str(d) if d else None}
+
+    @app.get("/imports/progress")
+    def import_progress():
+        """Avancement de l'import en cours, entre 0 et 1, ou null."""
+        return hub.importing
 
     @app.get("/datasets")
     def datasets():

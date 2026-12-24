@@ -84,6 +84,11 @@ Caractéristiques des contrats : MES, MNQ et MGC (10 onces, 0,10 = 1 USD) retrou
 | Annonce connue à la date seulement : ignorée par la simulation continue | Actif suspendu ce jour-là, jusqu'à vérification |
 | Messages d'import techniques en anglais | Messages français avec le champ, la valeur et le format attendu |
 
+## Exports de plateformes
+
+- Les formats de NinjaTrader et de Sierra Chart sont lus d'après leur description publique et vérifiés sur des fichiers **fabriqués** par le générateur fictif. Aucun export réel n'a encore été essayé.
+- Formats non essayés sur un vrai fichier non plus : transactions normalisées avec `ts_event` et sens A ou B, export texte de Sierra Chart, bougies sans colonne de contrat.
+
 ## Version navigateur
 
 - Premier démarrage d'une vingtaine de secondes, réouverture en moins de dix, environ 200 Mo de mémoire. Une étude du Laboratoire y prend trois à cinq fois plus de temps que sur la version installée.

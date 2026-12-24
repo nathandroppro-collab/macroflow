@@ -12,6 +12,8 @@ Tout est **fictif** et reproductible avec `python scripts/generer_exemples.py --
 | `macro/calendrier-historique-fictif.csv` | deux annonces avec heures de réception | Imports, « Attacher un calendrier historique » |
 | `macro/serie-fictive.csv` | série au modèle CSV | Conjoncture, « Importer une série » |
 | `macro/tableau-bea-fictif.csv` | tableau construit au format des tableaux du BEA | Conjoncture, « Importer une série » |
+| `plateformes/MES 06-26.Last.txt` | trois débuts de séance fictifs, dans la forme d'un export NinjaTrader 8, à l'heure de New York | Imports |
+| `plateformes/MNQM26_FUT_CME.scid` | la même chose pour MNQ, dans la forme d'un fichier Sierra Chart | Imports |
 | `options/chaine-MES-fictive.csv` | 210 options avec positions nettes supposées | Options · GEX |
 | `flux/flux-fictif.csv` | lignes au format du fichier continu | Imports, « Fichier mis à jour en continu » |
 

@@ -4,12 +4,14 @@
     python scripts/generer_exemples.py --long     ajoute treize séances des trois actifs, en Parquet
 """
 from __future__ import annotations
-import argparse, sys
+import argparse, struct, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
 from macroflow.adapters import export as EX, synthetic as syn              # noqa: E402
+from macroflow.adapters.formats import EPOQUE                              # noqa: E402
 from macroflow.engine import factory as F                                  # noqa: E402
+from macroflow.instruments import SPECS                                    # noqa: E402
 from macroflow.gex.core import demo_chain                                  # noqa: E402
 from macroflow.timeutil import at, iso, SEC, MIN, from_us, NY              # noqa: E402
 
@@ -64,6 +66,38 @@ def typed(path, cols, data, skip=()):
     pq.write_table(pa.table(t), path, compression="zstd", compression_level=15)
 
 
+def lines(root, n, minutes=None):
+    """(µs UTC, prix, bid, ask, quantité, sens) des transactions de n séances fictives ; la cotation est la dernière reçue avant chacune."""
+    from datetime import timedelta
+    import numpy as np
+    days, tick, out = F.CAL.trading_days(syn.DEMO_DAY - timedelta(1), -n), SPECS[root].tick, []
+    for _, tk in syn.history("demo", days, F.ref_window):
+        k = tk[root]
+        x = k.tt < k.tt[0] + (minutes or 10_000) * MIN
+        i = np.maximum(np.searchsorted(k.qt, k.tt[x], side="right") - 1, 0)
+        out += list(zip(k.tt[x].tolist(), *((v * tick).round(2).tolist() for v in (k.tp[x], k.qb[i], k.qa[i])), k.tq[x].tolist(), k.ts[x].tolist()))
+    return out
+
+
+def ninja(p: Path, L):
+    """Forme de l'export « transactions » de NinjaTrader 8 : heure de New York, dernier prix, bid, ask, quantité."""
+    p.write_text("".join(f"{from_us(t, NY):%Y%m%d %H%M%S %f}0;{a:g};{b:g};{c:g};{q}\n" for t, a, b, c, q, _ in L), "utf-8", newline="\n")
+    return p
+
+
+def scid(p: Path, L, mult=100):
+    """Forme d'un fichier .scid de Sierra Chart : en-tête de 56 octets, 40 octets par transaction, prix en centièmes."""
+    b = b"SCID" + struct.pack("<IIHHI", 56, 40, 1, 0, 0) + b"\0" * 36
+    p.write_bytes(b + b"".join(struct.pack("<q4f4I", t + EPOQUE, 0, c * mult, bb * mult, a * mult, 1, q, q if s < 0 else 0, q if s > 0 else 0) for t, a, bb, c, q, s in L))
+    return p
+
+
+def platforms():
+    (OUT / "plateformes").mkdir(exist_ok=True)
+    ninja(OUT / "plateformes" / "MES 06-26.Last.txt", lines("MES", 3, 40))
+    scid(OUT / "plateformes" / "MNQM26_FUT_CME.scid", lines("MNQ", 3, 40))
+
+
 def long(n=12):
     """n séances de transactions, puis la séance « rebond » avec ses cotations."""
     T, Q = [], []
@@ -79,7 +113,7 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("--long", action="store_true")
     o = a.parse_args()
-    small(); side_files()
+    small(); side_files(); platforms()
     if o.long:
         long()
     for p in sorted(OUT.rglob("*.*")):

@@ -43,6 +43,9 @@
 | Message | Cause | Que faire |
 |---|---|---|
 | « Colonnes à associer » | Un champ obligatoire n'est relié à aucune colonne | Choisissez la colonne dans la liste, ou partez du modèle CSV |
+| « Fuseau à vérifier » | Des transactions tombent pendant la pause de 17 h à 18 h, New York, ou aucune ouverture n'est trouvée à 9 h 30 | Rien n'est enregistré. Choisissez le fuseau proposé, ou gardez le vôtre si vous en êtes sûr |
+| « Le nom du fichier ne donne pas le contrat » | Export renommé | Saisissez le contrat, par exemple `MESH26` ou `MES 03-26` |
+| « Version de fichier .scid inconnue » | Fichier Sierra Chart d'une autre version, ou abîmé | Exportez-le en texte depuis Sierra Chart, puis importez le texte |
 | « date … illisible » | Format ou fuseau non reconnu | Utilisez `2026-03-17T14:30:00Z`, ou indiquez le fuseau des heures sans décalage |
 | « hors incrément de 0.25 » | Prix non multiple du tick | Vérifiez l'actif, la colonne et le séparateur décimal |
 | « instrument … non pris en charge » | Symbole autre que MES, MNQ ou MGC | ES, NQ, GC et XAU/USD ne sont pas acceptés comme substituts |

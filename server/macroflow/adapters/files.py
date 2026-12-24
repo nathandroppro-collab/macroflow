@@ -7,22 +7,26 @@ from pathlib import Path
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
-from ..timeutil import to_us, SEC, MIN, ny_date, iso, parse_iso, number, zone as zone_of
+from ..timeutil import to_us, from_us, SEC, MIN, NY, ny_date, iso, parse_iso, number, zone as zone_of
 from ..instruments import SPECS, ROOTS, Contract, eligibility, select_contract
 from ..calendars.market import MarketCalendar
 from .synthetic import Ticks, to_events, merge, LAT
+from . import formats as FM
 
 KINDS = {
-    "trades": {"req": ["event_time_utc", "instrument_id", "price", "quantity"], "opt": ["received_at_utc", "venue", "sequence", "trade_id", "aggressor_side", "flags"]},
+    "trades": {"req": ["event_time_utc", "instrument_id", "price", "quantity"], "opt": ["received_at_utc", "venue", "sequence", "trade_id", "aggressor_side", "flags", "best_bid", "best_ask", "bid_size", "ask_size"]},
     "quotes": {"req": ["event_time_utc", "instrument_id", "best_bid", "bid_size", "best_ask", "ask_size"], "opt": ["received_at_utc", "sequence"]},
     "bars": {"req": ["start_utc", "instrument_id", "open", "high", "low", "close", "volume"], "opt": ["end_utc", "timeframe", "is_final"]},
 }
 ALIAS = {"event_time_utc": ["event_time", "timestamp", "time", "ts", "ts_event", "date", "datetime", "heure"], "received_at_utc": ["received_at", "ts_recv", "recv_time"], "instrument_id": ["symbol", "symbole", "instrument", "ticker", "contract"],
          "price": ["prix", "last", "trade_price"], "quantity": ["qty", "size", "volume", "quantite", "quantité"], "aggressor_side": ["side", "aggressor", "sens"], "trade_id": ["id"], "sequence": ["seq"],
-         "best_bid": ["bid", "bid_price", "bid_px"], "best_ask": ["ask", "ask_price", "ask_px"], "bid_size": ["bid_sz", "bidsize"], "ask_size": ["ask_sz", "asksize"],
+         "best_bid": ["bid", "bid_price", "bid_px", "bid_px_00"], "best_ask": ["ask", "ask_price", "ask_px", "ask_px_00"], "bid_size": ["bid_sz", "bidsize", "bid_sz_00"], "ask_size": ["ask_sz", "asksize", "ask_sz_00"],
          "start_utc": ["start", "timestamp", "time", "date", "datetime"], "end_utc": ["end"], "open": ["o", "ouverture"], "high": ["h", "haut"], "low": ["l", "bas"], "close": ["c", "cloture", "clôture"], "volume": ["v", "vol"], "timeframe": ["tf"], "is_final": ["final"]}
 SIDES = {"BUY": 1, "SELL": -1, "UNKNOWN": 0, "": 0, "NONE": 0, "N": 0, "ACHAT": 1, "VENTE": -1}
 MAX_ERR = 200
+QUO = ("root", "contract", "t", "recv", "seq", "bid", "bsz", "ask", "asz")
+PAS = 250_000                               # cotation jointe : gardée à chaque changement, sinon une par quart de seconde
+SANS_RECV = f"heure de réception absente : hypothèse de {LAT // 1000} ms"
 
 
 def read_rows(path: Path):
@@ -33,14 +37,16 @@ def read_rows(path: Path):
             for b in f.iter_batches(50_000):
                 yield from b.to_pylist()
         return f.schema_arrow.names, it()
-    raw = path.open("r", encoding="utf-8-sig", newline="")
-    head = raw.read(8192)
-    raw.seek(0)
-    try:
-        dia = csv.Sniffer().sniff(head, ",;\t|")
-    except csv.Error:
-        dia = csv.excel
-    rd = csv.DictReader(raw, dialect=dia)
+    f, dia = FM.recognise(path), None
+    if f is None or f.first == 2:
+        with path.open("r", encoding="utf-8-sig", newline="") as raw:
+            try:
+                dia = csv.Sniffer().sniff(raw.read(8192), ",;\t|")
+            except csv.Error:
+                dia = csv.excel
+    if f is not None:
+        return f.cols, FM.rows(path, f, dia.delimiter if dia else ";")
+    rd = csv.DictReader(path.open("r", encoding="utf-8-sig", newline=""), dialect=dia)
     return rd.fieldnames or [], rd
 
 
@@ -73,130 +79,242 @@ def root_of(sym: str):
     return next((r for r in ROOTS if re.match(rf"^{r}([^A-Z]|[FGHJKMNQUVXZ]\d|$|-)", s)), None)
 
 
-def parse(path: Path, kind: str, mapping: dict, tz: str = "UTC", limit: int | None = None):
+def fixed(mapping: dict) -> dict:
+    """Valeurs données une fois pour tout le fichier : « =MESH26 » au lieu d'un nom de colonne."""
+    return {f: c[1:].strip() for f, c in mapping.items() if c and c.startswith("=")}
+
+
+def checker(kind: str, mapping: dict, tz: str = "UTC"):
+    """Contrôle d'une ligne, sans mémoire des précédentes : colonnes validées, ou None si elle est écartée avec un avertissement.
+
+    check.num garde (actif, contrat, heure, numéro) de la dernière ligne lue, même rejetée ensuite : la numérotation compte tous les messages."""
+    zone, const = zone_of(tz), fixed(mapping)
+    g = lambda r, f: const[f] if f in const else r.get(mapping[f]) if mapping.get(f) else None
+
+    def check(r, W):
+        check.num = None
+        sym = str(g(r, "instrument_id") or "").strip()
+        root = root_of(sym)
+        if not root:
+            raise ValueError(f"instrument « {sym} » non pris en charge (MES, MNQ ou MGC attendu ; ES, NQ, GC, ETF et CFD ne les remplacent pas)")
+        sp = SPECS[root]
+
+        def px(f):
+            v = number(g(r, f), f)
+            t = sp.ticks(v)
+            if t is None:
+                raise ValueError(f"{f} = {v:g} hors incrément de {sp.tick:g}")
+            if t <= 0:
+                raise ValueError(f"{f} doit être positif")
+            return t
+        if kind == "bars":
+            t = _time(g(r, "start_utc"), zone, "start_utc")
+            tf = str(g(r, "timeframe") or "1").lower().rstrip("min").strip() or "1"
+            if tf != "1":
+                raise ValueError("seules les bougies 1 minute sont acceptées ; les autres sont reconstruites")
+            if t % MIN:
+                raise ValueError("début de bougie non aligné sur la minute")
+            fin = str(g(r, "is_final") if g(r, "is_final") is not None else "true").lower()
+            if fin in ("false", "0", "non"):
+                W("bougie non finale ignorée"); return None
+            o, h, l, c = (px(f) for f in ("open", "high", "low", "close"))
+            if not (l <= min(o, c) and h >= max(o, c)):
+                raise ValueError("haut / bas incohérents avec ouverture et clôture")
+            v = int(number(g(r, "volume"), "volume"))
+            if v < 0:
+                raise ValueError("volume négatif")
+            return dict(root=root, contract=sym, t=t, recv=t + MIN, o=o, h=h, l=l, c=c, v=v)
+        t = _time(g(r, "event_time_utc"), zone, "event_time_utc")
+        rv = g(r, "received_at_utc")
+        rc = _time(rv, zone, "received_at_utc") if rv not in (None, "") else None
+        if rc is not None and rc < t:
+            W("réception antérieure à l'événement, horloge à vérifier")
+        sq = g(r, "sequence")
+        sq = int(number(sq, "sequence")) if sq not in (None, "") else -1
+        if sq >= 0 and kind == "trades":
+            check.num = (root, sym, t, sq)
+        base = dict(root=root, contract=sym, t=t, recv=rc if rc is not None else t + LAT, seq=sq)
+        if kind == "quotes":
+            b, a = px("best_bid"), px("best_ask")
+            bs, as_ = int(number(g(r, "bid_size"), "bid_size")), int(number(g(r, "ask_size"), "ask_size"))
+            if a <= b:
+                W("cotation verrouillée ou croisée ignorée"); return None
+            if min(bs, as_) <= 0:
+                raise ValueError("taille de cotation invalide")
+            return base | dict(bid=b, bsz=bs, ask=a, asz=as_, late=rc is None)
+        q = number(g(r, "quantity"), "quantity")
+        if q <= 0 or q != int(q):
+            raise ValueError(f"quantité {q:g} invalide (entier positif attendu)")
+        fl, tid = str(g(r, "flags") or "").upper(), str(g(r, "trade_id") or "")
+        if "CANCEL" in fl:
+            return dict(contract=sym, tid=tid, act="CANCEL")
+        sd = str(g(r, "aggressor_side") or "").strip().upper()
+        if sd not in SIDES:
+            raise ValueError(f"agresseur « {sd} » inconnu : BUY, SELL ou UNKNOWN attendu ; traduisez d'abord les codes de la source")
+        if "CORR" in fl:
+            return dict(contract=sym, tid=tid, act="CORR", root=root, price=lambda: px("price"), qty=int(q), side=SIDES[sd])
+        out = base | dict(price=px("price"), qty=int(q), side=SIDES[sd], tid=tid, late=rc is None)
+        if joined:
+            try:                                         # bid et ask notés avec la transaction : une cotation illisible ne rejette pas la transaction
+                b, a = px("best_bid"), px("best_ask")
+                z = [max(1, int(number(g(r, k), k))) if g(r, k) not in (None, "") else 1 for k in ("bid_size", "ask_size")]
+                out["quote"] = (b, z[0], a, z[1]) if a > b else None
+            except (ValueError, TypeError):
+                out["quote"] = None
+        return out
+    joined = kind == "trades" and bool(mapping.get("best_bid") and mapping.get("best_ask"))
+    return check
+
+
+def parse(path: Path, kind: str, mapping: dict, tz: str = "UTC", limit: int | None = None, since: int | None = None):
     """Contrôle chaque ligne. Renvoie (colonnes validées, rapport)."""
-    zone = zone_of(tz)
     _, rows = read_rows(path)
-    g = lambda r, f: r.get(mapping.get(f)) if mapping.get(f) else None
+    f = FM.recognise(path) if path.suffix.lower() not in (".parquet", ".pq") else None
+    check = checker(kind, mapping, tz)
     out: dict[str, list] = {}
-    errs, nerr, n, prev, warn = [], 0, 0, {}, {}
+    errs, nerr, n, skip, prev, warn = [], 0, 0, 0, {}, {}
     pos: dict = {}                      # (symbole, trade_id) -> position de la version d'origine
     W = lambda k: warn.__setitem__(k, warn.get(k, 0) + 1)
     seen, raw = set(), {}               # raw : numérotation de chaque message lu, corrections, annulations et doublons compris
+    quo, last, lost = {k: [] for k in QUO}, {}, 0
 
     def push(**kv):
         for k, v in kv.items():
             out.setdefault(k, []).append(v)
-    for line, r in enumerate(rows, 2):
+    for line, r in enumerate(rows, f.first if f else 2):
         if limit and n >= limit:
             break
         n += 1
         try:
-            sym = str(g(r, "instrument_id") or "").strip()
-            root = root_of(sym)
-            if not root:
-                raise ValueError(f"instrument « {sym} » non pris en charge (MES, MNQ ou MGC attendu ; ES, NQ, GC, ETF et CFD ne les remplacent pas)")
-            sp = SPECS[root]
-
-            def px(f):
-                v = number(g(r, f), f)
-                t = sp.ticks(v)
-                if t is None:
-                    raise ValueError(f"{f} = {v:g} hors incrément de {sp.tick:g}")
-                if t <= 0:
-                    raise ValueError(f"{f} doit être positif")
-                return t
-            if kind == "bars":
-                t = _time(g(r, "start_utc"), zone, "start_utc")
-                tf = str(g(r, "timeframe") or "1").lower().rstrip("min").strip() or "1"
-                if tf != "1":
-                    raise ValueError("seules les bougies 1 minute sont acceptées ; les autres sont reconstruites")
-                if t % MIN:
-                    raise ValueError("début de bougie non aligné sur la minute")
-                fin = str(g(r, "is_final") if g(r, "is_final") is not None else "true").lower()
-                if fin in ("false", "0", "non"):
-                    W("bougie non finale ignorée"); continue
-                o, h, l, c = (px(f) for f in ("open", "high", "low", "close"))
-                if not (l <= min(o, c) and h >= max(o, c)):
-                    raise ValueError("haut / bas incohérents avec ouverture et clôture")
-                v = int(number(g(r, "volume"), "volume"))
-                if v < 0:
-                    raise ValueError("volume négatif")
-                push(root=root, contract=sym, t=t, recv=t + MIN, o=o, h=h, l=l, c=c, v=v)
-            else:
-                t = _time(g(r, "event_time_utc"), zone, "event_time_utc")
-                rv = g(r, "received_at_utc")
-                rc = _time(rv, zone, "received_at_utc") if rv not in (None, "") else None
-                if rc is not None and rc < t:
-                    W("réception antérieure à l'événement, horloge à vérifier")
-                sq = g(r, "sequence")
-                sq = int(number(sq, "sequence")) if sq not in (None, "") else -1
-                if sq >= 0 and kind == "trades":
-                    T, Q = raw.setdefault((root, sym), ([], []))
-                    T.append(t); Q.append(sq)
-                if kind == "quotes":
-                    b, a = px("best_bid"), px("best_ask")
-                    bs, as_ = int(number(g(r, "bid_size"), "bid_size")), int(number(g(r, "ask_size"), "ask_size"))
-                    if a <= b:
-                        W("cotation verrouillée ou croisée ignorée"); continue
-                    if min(bs, as_) <= 0:
-                        raise ValueError("taille de cotation invalide")
-                    push(root=root, contract=sym, t=t, recv=rc if rc is not None else t + LAT, seq=sq, bid=b, bsz=bs, ask=a, asz=as_)
+            try:
+                v = check(r, W)
+            finally:
+                if check.num:
+                    T, Q = raw.setdefault(check.num[:2], ([], []))
+                    T.append(check.num[2]); Q.append(check.num[3])
+            if v is None:
+                continue
+            if since is not None and v.get("t", since) < since:
+                skip += 1; continue
+            sym, late, tid = v["contract"], v.pop("late", False), v.get("tid")
+            act, old = v.pop("act", None), pos.get((sym, tid)) if tid else None
+            if act == "CANCEL":                          # la vue observée garde la transaction, la vue corrigée l'écarte
+                if old is None:
+                    W("annulation sans transaction d'origine, ignorée")
                 else:
-                    q = number(g(r, "quantity"), "quantity")
-                    if q <= 0 or q != int(q):
-                        raise ValueError(f"quantité {q:g} invalide (entier positif attendu)")
-                    fl = str(g(r, "flags") or "").upper()
-                    tid = str(g(r, "trade_id") or "")
-                    old = pos.get((sym, tid)) if tid else None
-                    if "CANCEL" in fl:                       # la vue observée garde la transaction, la vue corrigée l'écarte
-                        if old is None:
-                            W("annulation sans transaction d'origine, ignorée")
-                        else:
-                            out["view"][old] = 1; W("transaction annulée : retirée de la seule vue corrigée")
-                        continue
-                    sd = str(g(r, "aggressor_side") or "").strip().upper()
-                    if sd not in SIDES:
-                        raise ValueError(f"agresseur « {sd} » inconnu : BUY, SELL ou UNKNOWN attendu ; traduisez d'abord les codes de la source")
-                    if "CORR" in fl:
-                        if old is None:
-                            W("correction sans transaction d'origine, ignorée"); continue
-                        out["view"][old] = 1
-                        push(root=root, contract=sym, t=out["t"][old], recv=out["recv"][old], seq=out["seq"][old], price=px("price"), qty=int(q), side=SIDES[sd], tid=f"{tid}#c{line}", view=2)
-                        W("transaction corrigée : vue observée et vue corrigée conservées")
-                        continue
-                    if tid:
-                        if (sym, tid) in seen:
-                            W("doublon écarté (trade_id)"); continue
-                        seen.add((sym, tid))
-                    push(root=root, contract=sym, t=t, recv=rc if rc is not None else t + LAT, seq=sq, price=px("price"), qty=int(q), side=SIDES[sd], tid=tid or f"L{line}", view=0)
-                    if tid:
-                        pos[(sym, tid)] = len(out["view"]) - 1
-                if prev.get(sym, 0) > t:
+                    out["view"][old] = 1; W("transaction annulée : retirée de la seule vue corrigée")
+                continue
+            if act == "CORR":
+                if old is None:
+                    W("correction sans transaction d'origine, ignorée"); continue
+                p = v["price"]()
+                out["view"][old] = 1
+                push(root=v["root"], contract=sym, t=out["t"][old], recv=out["recv"][old], seq=out["seq"][old], price=p, qty=v["qty"], side=v["side"], tid=f"{tid}#c{line}", view=2)
+                W("transaction corrigée : vue observée et vue corrigée conservées")
+                continue
+            if kind == "trades":
+                if tid:
+                    if (sym, tid) in seen:
+                        W("doublon écarté (trade_id)"); continue
+                    seen.add((sym, tid)); pos[(sym, tid)] = len(out.get("view", ()))
+                v["tid"] = tid or None                   # une source sans identifiant n'en reçoit pas d'inventé
+                v["view"] = 0
+            if "quote" in v:
+                z = v.pop("quote")
+                if z is None:
+                    lost += 1
+                elif last.get(sym) != (k := (z[0], z[2], v["t"] // PAS)):
+                    last[sym] = k
+                    for a, x in zip(QUO, (v["root"], sym, v["t"], v["recv"], -1, *z)):
+                        quo[a].append(x)
+            push(**v)
+            if kind != "bars":
+                if prev.get(sym, 0) > v["t"]:
                     W("ligne hors ordre chronologique, triée à la lecture")
-                prev[sym] = max(prev.get(sym, 0), t)
-                if rc is None:
-                    W(f"heure de réception absente : hypothèse de {LAT // 1000} ms")
+                prev[sym] = max(prev.get(sym, 0), v["t"])
+                if late:
+                    W(SANS_RECV)
         except (ValueError, TypeError, KeyError) as e:
             nerr += 1
             if len(errs) < MAX_ERR:
                 errs.append({"line": line, "message": str(e) or "valeur illisible"})
     ok = len(next(iter(out.values()), []))
-    rep = {"kind": kind, "rows": n, "valid": ok, "errors": nerr, "error_lines": errs, "warnings": warn}
+    rep = {"kind": kind, "rows": n, "valid": ok, "errors": nerr, "error_lines": errs, "warnings": warn, **({"skipped": skip} if skip else {})}
     if ok:
-        ts = out["t"]
-        rep.update(first=iso(min(ts)), last=iso(max(ts)), contracts=sorted(set(out["contract"])), roots=sorted(set(out["root"])))
-        rt = np.array(out["root"])
-        rep["by_root"] = {r: {"rows": int((rt == r).sum())} for r in rep["roots"]}
+        rt, t = np.array(out["root"]), np.array(out["t"], np.int64)
+        v = np.array(out["qty"] if kind == "trades" else [1] * ok, np.int64)
+        sg = np.array(out["side"], np.int64) != 0 if kind == "trades" else np.zeros(ok, bool)
+        clock = Clock(tz)
+        clock.add(t, v)
+        rep |= summary(kind, int(t.min()), int(t.max()), out["contract"], {r: [int((rt == r).sum()), int(v[rt == r].sum()), int(v[(rt == r) & sg].sum())] for r in sorted(set(out["root"]))}, clock)
         if kind == "trades":
-            v = np.array(out["qty"]); s = np.array(out["side"])
-            pct = lambda m: round(100 * float(v[m & (s != 0)].sum()) / float(v[m].sum()), 2)
-            rep["signed_pct"] = pct(np.ones(len(v), bool))
-            for r in rep["roots"]:
-                rep["by_root"][r]["signed_pct"] = pct(rt == r)
-            rep["holes"] = sequence_holes(raw)
-            rep["sequence"] = {"numbered": sum(len(q) for _, q in raw.values()), "gaps": len(rep["holes"]), "missing": sum(h[4] for h in rep["holes"])}
+            rep |= numbering(raw)
+            if quo["t"] or lost:
+                rep["joined"] = {"cols": quo, **joined_info({r: quo["root"].count(r) for r in ROOTS if r in quo["root"]}, lost, mapping)}
     return out, rep
+
+
+def joined_info(rows: dict, lost: int, mapping: dict) -> dict:
+    """Rapport des cotations jointes aux transactions, actif -> nombre."""
+    return {"rows": sum(rows.values()), "by_root": {r: {"rows": n} for r, n in rows.items()}, "unread": lost, "sized": bool(mapping.get("bid_size") and mapping.get("ask_size"))}
+
+
+def summary(kind, first, last, contracts, roots: dict, clock) -> dict:
+    """Résumé commun aux deux lectures. roots : actif -> [lignes, volume, volume à agresseur connu]."""
+    pct = lambda a, b: round(100 * float(b) / float(a), 2) if a else 0.0
+    out = {"first": iso(first), "last": iso(last), "contracts": sorted(set(contracts)), "roots": list(roots), "by_root": {r: {"rows": x[0]} for r, x in roots.items()}, "timezone": clock.check()}
+    if kind == "trades":
+        out["signed_pct"] = pct(sum(x[1] for x in roots.values()), sum(x[2] for x in roots.values()))
+        for r, x in roots.items():
+            out["by_root"][r]["signed_pct"] = pct(x[1], x[2])
+    return out
+
+
+def numbering(raw: dict) -> dict:
+    h = sequence_holes(raw)
+    return {"holes": h, "sequence": {"numbered": sum(len(q) for _, q in raw.values()), "gaps": len(h), "missing": sum(x[4] for x in h)}}
+
+
+class Clock:
+    """Volume par quart d'heure de la semaine, à New York, avec le fuseau choisi et avec les autres : un mauvais fuseau place des transactions pendant la pause quotidienne de 17 h à 18 h."""
+    Q, ZONES = 15 * MIN, ("America/New_York", "America/Chicago", "UTC", "Europe/Paris", "Europe/London")
+
+    def __init__(self, tz="UTC"):
+        self.tz, self.n, self.days = tz, 0, set()
+        self.w = {z: np.zeros(672, np.int64) for z in (tz, *(z for z in self.ZONES if z != tz))}
+
+    def add(self, t, v):
+        h, inv = np.unique(t // (60 * MIN), return_inverse=True)
+        at = [from_us(int(x) * 60 * MIN) for x in h]
+        for z, w in self.w.items():                          # mêmes heures affichées, relues dans un autre fuseau ; le changement d'heure est suivi heure par heure
+            ny = [(a if z == self.tz else a.astimezone(zone_of(self.tz)).replace(tzinfo=zone_of(z))).astimezone(NY) for a in at]
+            base = np.array([d.weekday() * 96 + d.hour * 4 + d.minute // 15 for d in ny], np.int64)
+            w += np.bincount(((base[inv] + t % (60 * MIN) // self.Q) % 672).astype(np.intp), v, 672).astype(np.int64)
+            if z == self.tz:
+                self.days.update(d.toordinal() for d in ny)
+        self.n += len(t)
+
+    @staticmethod
+    def _fits(w):
+        """« pause » ou « ouverture » : le repère de séance retrouvé ; sinon None."""
+        W, tot = w.reshape(7, 96), w.sum()
+        night, pause = W[:4, 72:].sum() + W[1:5, :36].sum(), W[:5, 68:72].sum()
+        if night > .005 * tot:                               # cotation presque continue : rien entre 17 h et 18 h, rien le samedi
+            return "pause" if pause <= .0005 * tot and W[5].sum() <= .0005 * tot and W[:5, 64:68].sum() and W[:4, 72:76].sum() else None
+        return "ouverture" if W[:5, 38].sum() and W[:5, :38].sum() <= .002 * tot and W[:, 69:].sum() <= .002 * tot else None
+
+    def check(self):
+        """{ok, text, suggestion} ; ok vaut None quand le fichier est trop court pour en juger."""
+        if self.n < 2000 or len(self.days) < 2:
+            return {"ok": None, "text": "", "suggestion": None}
+        w = self.w[self.tz]
+        k = self._fits(w)
+        if k:
+            return {"ok": True, "suggestion": None, "text": "Fuseau vérifié : " + ("aucune transaction pendant la pause de 17 h à 18 h, heure de New York." if k == "pause" else "la séance commence à 9 h 30, heure de New York.")}
+        best = next((z for z in self.w if z != self.tz and self._fits(self.w[z])), None)
+        p = 100 * w.reshape(7, 96)[:5, 68:72].sum() / max(1, w.sum())
+        why = f"{p:.1f} % du volume tombe pendant la pause de 17 h à 18 h, heure de New York.".replace(".", ",", 1) if p >= .05 else "les heures ne correspondent à aucune séance connue."
+        return {"ok": False, "suggestion": best, "text": f"Fuseau à vérifier : {why}" + (f" Avec {best}, tout concorde." if best else "")}
 
 
 def sequence_holes(raw: dict) -> list[list]:
@@ -229,7 +347,11 @@ def preview(path: Path, n=12):
         if i >= n:
             break
         smp.append({k: (str(v) if v is not None else "") for k, v in r.items() if k is not None})
-    return {"columns": cols, "sample": smp, **detect(cols)}
+    f = FM.recognise(path) if path.suffix.lower() not in (".parquet", ".pq") else None
+    if f is None:
+        return {"columns": cols, "sample": smp, **detect(cols), "format": None}
+    m = {k: None for k in KINDS[f.kind]["req"] + KINDS[f.kind]["opt"]} | FM.suggested(f, path)
+    return {"columns": cols, "sample": smp, "kind": f.kind, "mapping": m, "missing": [k for k in KINDS[f.kind]["req"] if not m[k]], "format": {"id": f.id, "name": f.name, "notes": f.notes, "signed": f.signed}}
 
 
 def classify_by_quotes(tt, tp, qt, qb, qa, max_age_us):
@@ -248,6 +370,7 @@ class Datasets:
     def __init__(self, base: Path):
         self.base = Path(base)
         self._tk: OrderedDict = OrderedDict()
+        self._vol: OrderedDict = OrderedDict()               # volumes par jour et par contrat, relus seulement si le jeu change
         self.base.mkdir(parents=True, exist_ok=True)
 
     def path(self, ds):
@@ -262,13 +385,16 @@ class Datasets:
         return json.loads((self.path(ds) / "meta.json").read_text("utf-8"))
 
     def save(self, name, kind, cols, report, info: dict, ds=None):
-        """info : source, provenance, rights{calc,storage,replay}, delay_s, contracts{id:{...}}, calendar, fictive."""
+        """cols : colonnes validées, ou fichier Parquet déjà écrit par l'import par blocs. info : source, provenance, rights{calc,storage,replay}, delay_s, contracts{id:{...}}, calendar, fictive."""
         ds = ds or re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] + "-" + uuid.uuid4().hex[:6]
         d = self.path(ds)
         d.mkdir(exist_ok=True)
         m = self.meta(ds) if (d / "meta.json").exists() else {"id": ds, "name": name, "created": time.time(), "files": {}, "version": 0}
         part = f"{kind}-{m['version'] + 1}.parquet"
-        pq.write_table(pa.table(cols), d / part, compression="zstd")
+        if isinstance(cols, Path):
+            shutil.move(cols, d / part)
+        else:
+            pq.write_table(pa.table(cols), d / part, compression="zstd")
         m["files"].setdefault(kind, []).append({"file": part, "report": {k: v for k, v in report.items() if k != "error_lines"}})
         m["version"] += 1
         m.update({k: v for k, v in info.items() if v is not None})
@@ -285,9 +411,11 @@ class Datasets:
             tr, q, br = g("trades"), g("quotes"), g("bars")
             if not (tr or br):
                 continue
-            sg = min((x["signed_pct"] for x in tr), default=0) >= 50 and m.get("signed_by_source", True)
+            known = min((x["signed_pct"] for x in tr), default=0) >= 50
+            sg = known and m.get("signed_by_source", True)
+            cvd = "exact" if tr and sg else "estimé" if tr and known else "estimable" if tr and q else "indisponible"
             per[r] = {"level": "A" if tr and sg and q else "B" if tr else "C", "VWAP": "exact" if tr else "approché (HLC3)", "Volume Profile": "exact" if tr else "approximatif",
-                      "CVD": "exact" if tr and sg else "estimable" if tr and q else "indisponible", "Footprint": "exact" if tr and sg else "estimable" if tr and q else "indisponible", "RVOL": "exact", "ATR": "exact",
+                      "CVD": cvd, "Footprint": cvd, "RVOL": "exact", "ATR": "exact",
                       "Exécution simulée": "à la transaction" if tr and q else "impossible sans cotations" if tr else "barre suivante (variante OHLCV)"}
         return max((x["level"] for x in per.values()), default="C"), per
 
@@ -361,6 +489,8 @@ class Datasets:
     def volumes(self, ds):
         """{racine: {jour NY: {contrat: volume}}}"""
         m = self.meta(ds)
+        if (ds, m["version"]) in self._vol:
+            return self._vol[(ds, m["version"])]
         kind = "trades" if "trades" in m["files"] else "bars"
         t = self.table(ds, kind, ("WHERE view IN (0,1) " if kind == "trades" else "") + "GROUP BY 1,2,3 ORDER BY 1,2,3", f"root, contract, (t // 3600000000) AS hr, sum({'qty' if kind == 'trades' else 'v'})::BIGINT AS vol")
         out: dict = {}
@@ -368,7 +498,10 @@ class Datasets:
             d = ny_date(r["hr"] * 3600 * SEC)
             x = out.setdefault(r["root"], {}).setdefault(d, {})
             x[r["contract"]] = x.get(r["contract"], 0) + r["vol"]
-        return {r: out[r] for r in ROOTS if r in out}          # ordre fixe, quel que soit celui de la base
+        out = self._vol[(ds, m["version"])] = {r: out[r] for r in ROOTS if r in out}          # ordre fixe, quel que soit celui de la base
+        while len(self._vol) > 8:
+            self._vol.popitem(last=False)
+        return out
 
     def calendar(self, ds):
         m = self.meta(ds)

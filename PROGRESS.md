@@ -18,6 +18,7 @@ Dernière mise à jour : 24 décembre 2026. Pour reprendre, dites « Continue MA
 | 04 | Import CSV et Parquet, niveaux A, B, C, erreurs par ligne, corrections versionnées, trous prouvés et réparés | ✅ | tests 14, 31 ; `test_70`, `test_98`, `test_versions_observee_et_corrigee`, `test_messages_d_import_en_francais` |
 | 04 A | Chemins séparés, latence, charge à 1×, 5× et 10×, mode fluide et économe | ✅ | tests 17, 24 ; [RAPPORT_CHARGE.md](docs/RAPPORT_CHARGE.md) |
 | 04 A | Fichier lu en continu, reprise, saut d'horloge, flux différé | ✅ | test 18 ; `test_80` |
+| 04 A | Exports de NinjaTrader et de Sierra Chart, fichiers de plusieurs millions de lignes, fuseau vérifié avant l'import | ✅ | `test_91`, sur fichiers fabriqués ; un vrai export reste à essayer |
 | 04 A | Flux de marché réel gratuit | 🔶 | aucune source autorisée identifiée, aucune activée |
 | 04 B | Calendrier versionné, horaire approximatif ou inconnu, consensus figé, surprise, révision, réaction | ✅ | tests 20 à 23 ; `test_95` |
 | 04 B | Réserve fédérale (RSS) et Trésor (XML), sources réelles | ✅ | réception réelle les 23 et 24/12/2026 |

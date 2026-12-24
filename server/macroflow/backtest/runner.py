@@ -90,7 +90,8 @@ def warm_from_dataset(ds, dsid, root, contract, days, doc, cal, view="observed")
     cfg = effective(doc, root)
     st = InstrumentState(SPECS[root], cfg, contract)
     est = int(cfg.quote_max_age * 1_000_000) if cfg.allow_estimated else None
-    st.signed = ds.meta(dsid)["capabilities"][root]["level"] == "A"
+    cap = ds.meta(dsid)["capabilities"][root]
+    st.signed, st.estimated = cap["level"] == "A", cap["CVD"] == "estimé"      # sens connu mais non garanti par la source : décisions bloquées, sauf expérience déclarée
     for d in days:
         w = cal.window(d, cfg)
         if not w:

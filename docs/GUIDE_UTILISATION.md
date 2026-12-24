@@ -81,6 +81,21 @@ Le calendrier d'un replay appartient à son jeu de données. Le calendrier publi
 3. Ajoutez les cotations au même jeu avec **Ajouter à**.
 4. Attachez si besoin un calendrier historique, puis **Rejouer cette séance**.
 
+**Vous avez NinjaTrader ou Sierra Chart ?** Déposez leur fichier tel quel.
+
+| Plateforme | Quel fichier | Ce que MACROFLOW en tire |
+|---|---|---|
+| NinjaTrader 8 | *Historical Data*, *Export*, type *Tick*, *Last* : un `.txt` par contrat | Transactions, bid et ask de chaque transaction, sens déduit |
+| Sierra Chart | Le `.scid` du contrat, dans le dossier *Data*, en stockage « 1 Tick » | Transactions, bid et ask, sens lu dans les volumes au bid et à l'ask |
+
+Gardez le nom d'origine : il donne le contrat. Le format reconnu et chaque hypothèse s'affichent avant l'import. La date de dernière négociation est proposée pour MES et MNQ (troisième vendredi) ; comparez-la à la fiche du CME. Pour MGC, saisissez-la.
+
+Tant que vous ne cochez pas « Le sens de l'agresseur vient du fournisseur », le CVD et le footprint portent la mention « estimé » et le bot n'entre pas. Le réglage expérimental `allow_estimated` lève ce blocage.
+
+Un mauvais fuseau est repéré avant tout enregistrement : MACROFLOW cherche la pause de 17 h à 18 h de New York, ou l'ouverture de 9 h 30, et propose le bon. **Depuis le** permet de ne garder que la fin d'un gros fichier.
+
+Essayez avec les deux fichiers fictifs de `samples/plateformes`.
+
 Votre source numérote chaque transaction sans saut ? Cochez-le : un numéro absent prouve alors un trou. Les minutes touchées sortent des références du RVOL et les entrées restent bloquées jusqu'à la séance suivante. Sans cette garantie, les sauts sont seulement comptés.
 
 Chaque ligne refusée est citée avec son motif. `samples/LISEZMOI.md` donne les résultats attendus, recalculables à la main.

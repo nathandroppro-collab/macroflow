@@ -22,7 +22,7 @@ Internet sert une seule fois, pour installer les dépendances. Ensuite tout fonc
 
 ## Importer vos données
 
-Onglet **Imports** : CSV ou Parquet. Le fichier ne quitte pas votre PC.
+Onglet **Imports** : CSV, Parquet, exports de NinjaTrader (`.txt`) et de Sierra Chart (`.scid`), jusqu'à 8 Go. Le fichier ne quitte pas votre PC.
 
 | Votre fichier contient | Ce qui fonctionne |
 |---|---|

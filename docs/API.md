@@ -247,6 +247,12 @@ Paramètres : `mode` (`demo` \| `replay` \| `paper`)
   
 Corps : [ImportIn](#importin)
 
+**GET /imports/contract** : Actif, mois d'échéance et date de dernière négociation proposée d'un symbole saisi à la main.
+  
+Paramètres : `symbol` (texte, obligatoire)
+
+**GET /imports/progress** : Avancement de l'import en cours, entre 0 et 1, ou null.
+
 **GET /imports/template/{kind}** : Modèle CSV à remplir.
   
 Paramètres : `kind` (texte, obligatoire)
@@ -496,6 +502,8 @@ Un champ inconnu est refusé.
 | `calendar` | objet ou nul | `null` |
 | `sequence_contiguous` | booléen | `false` |
 | `fictive` | booléen | `false` |
+| `since` | texte ou nul | `null` |
+| `keep_timezone` | booléen | `false` |
 
 Un champ inconnu est refusé.
 
@@ -559,11 +567,11 @@ Réponse 200 :
 {
  "name": "MACROFLOW",
  "version": "2.3.0",
- "pid": 10324,
+ "pid": 26248,
  "status": "ok",
- "uptime_s": 1,
- "memory_mb": 291,
- "cpu_s": 2.18,
+ "uptime_s": 2,
+ "memory_mb": 298,
+ "cpu_s": 2.65,
  "python": "3.12.3",
  "os": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
  "cpu": 4,
@@ -581,7 +589,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-78a2d9",
+ "run": "demo-demo-97554b",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -677,11 +685,11 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-9655ebf4f4"
+ "id": "A-d0c32ba246"
 }
 ```
 
-### GET /analyses/A-9655ebf4f4
+### GET /analyses/A-d0c32ba246
 
 Lecture du résultat.
 
@@ -689,7 +697,7 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-9655ebf4f4",
+ "id": "A-d0c32ba246",
  "status": "terminée",
  "stage": 3,
  "stages": [
@@ -697,7 +705,7 @@ Réponse 200 :
   "… 3 autres"
  ],
  "mode": "demo",
- "run": "demo-demo-78a2d9",
+ "run": "demo-demo-97554b",
  "t_ref": 1773756000100001,
  "badge": {
   "text": "DÉMO FICTIVE",
@@ -708,7 +716,7 @@ Réponse 200 :
  "model_config": "1d381b446f3f",
  "score_version": "A4-1",
  "include_gex": false,
- "first_ms": 2.3393,
+ "first_ms": 2.2452,
  "…": "6 autres champs"
 }
 ```
@@ -761,7 +769,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-78a2d9",
+ "run": "demo-demo-97554b",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -796,7 +804,7 @@ Réponse 200 :
 ```json
 [
  {
-  "order_id": "O:demo-demo-78a2d9:MES:A:L:1773756120:E",
+  "order_id": "O:demo-demo-97554b:MES:A:L:1773756120:E",
   "inst": "MES",
   "role": "entry",
   "side": 1,
@@ -808,7 +816,7 @@ Réponse 200 :
   "t_active": 1773756240250000,
   "t_expire": 1773756360000000,
   "trade_id": null,
-  "intent_id": "I:demo-demo-78a2d9:MES:A:L:1773756120",
+  "intent_id": "I:demo-demo-97554b:MES:A:L:1773756120",
   "status": "accepté",
   "…": "5 autres champs"
  }
@@ -822,7 +830,7 @@ Réponse 200 :
 ```json
 [
  {
-  "signal_id": "demo-demo-78a2d9:MES:A:L:1773756120",
+  "signal_id": "demo-demo-97554b:MES:A:L:1773756120",
   "inst": "MES",
   "strat": "A",
   "side": 1,
@@ -849,7 +857,7 @@ Requête :
 
 ```json
 {
- "token": "8ebe1a0872cb4fa8aa2320c34aa67aa3.csv",
+ "token": "b92a35665af9466cbe81865c4f689dcd-transactions.csv",
  "kind": "trades",
  "mapping": {
   "event_time_utc": "event_time_utc",
@@ -861,7 +869,11 @@ Requête :
   "sequence": "sequence",
   "trade_id": "trade_id",
   "aggressor_side": "aggressor_side",
-  "flags": "flags"
+  "flags": "flags",
+  "best_bid": null,
+  "best_ask": null,
+  "bid_size": null,
+  "ask_size": null
  },
  "timezone": "UTC",
  "name": "petit jeu",
@@ -898,6 +910,11 @@ Réponse 200 :
     "signed_pct": 98.65
    }
   },
+  "timezone": {
+   "ok": null,
+   "text": "",
+   "suggestion": null
+  },
   "signed_pct": 98.65,
   "sequence": {
    "numbered": 12,
@@ -907,9 +924,9 @@ Réponse 200 :
   }
  },
  "dataset": {
-  "id": "petit-jeu-056ce7",
+  "id": "petit-jeu-a5fb1e",
   "name": "petit jeu",
-  "created": 1798122578.0825,
+  "created": 1798124019.5923,
   "files": {
    "trades": [
     {
@@ -925,7 +942,7 @@ Réponse 200 :
       "contracts": [
        "MES-DEMO"
       ],
-      "…": "4 autres champs"
+      "…": "5 autres champs"
      }
     }
    ]
@@ -936,7 +953,7 @@ Réponse 200 :
   "signed_by_source": true,
   "sequence_contiguous": false,
   "fictive": true,
-  "provenance": "4aa67aa3.csv",
+  "provenance": "sactions.csv",
   "level": "B",
   "capabilities": {
    "MES": {
@@ -1063,7 +1080,7 @@ Réponse 200 :
    "source": "petit jeu · Exemple MACROFLOW",
    "status": "DÉMO",
    "detail": "niveau B, droits déclarés",
-   "received": 1798122578.0825
+   "received": 1798124019.5923
   }
  ],
  "macro": [
@@ -1094,9 +1111,9 @@ Réponse 200 :
  "contacted": [],
  "datasets": [
   {
-   "id": "petit-jeu-056ce7",
+   "id": "petit-jeu-a5fb1e",
    "name": "petit jeu",
-   "created": 1798122578.0825,
+   "created": 1798124019.5923,
    "files": {
     "trades": [
      {
@@ -1112,7 +1129,7 @@ Réponse 200 :
        "contracts": [
         "MES-DEMO"
        ],
-       "…": "4 autres champs"
+       "…": "5 autres champs"
       }
      }
     ]

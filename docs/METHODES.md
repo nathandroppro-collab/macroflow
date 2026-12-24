@@ -8,6 +8,9 @@ Toutes les formules du moteur, leurs conventions et leurs limites. Les noms entr
 - Une barre couvre [début, fin[. Une transaction horodatée exactement à la fin appartient à la barre suivante.
 - Une minute est close 100 ms après sa fin, pour laisser arriver les messages horodatés avant elle. Une transaction plus tardive est comptée comme anomalie. Elle ne modifie aucune décision passée.
 - À heure de réception égale, l'ordre est : cotation, transaction, commande de flux, bougie importée. À égalité parfaite : l'actif, l'heure de l'événement, puis le numéro de séquence.
+- **Gros fichiers.** Au-delà de 8 Mo, les transactions et cotations sont contrôlées par blocs. Une ligne qui sort de l'ordinaire repasse par le contrôle unitaire : mêmes données, même rapport.
+- **Cotations jointes.** Quand un fichier note le bid et l'ask de chaque transaction, ils servent de cotations : une à chaque changement, sinon une par quart de seconde. Taille inconnue : un contrat est supposé disponible, donc un ordre de quatre contrats s'exécute en plusieurs fois.
+- **Sens déduit.** Achat si le prix atteint l'ask, vente s'il atteint le bid, inconnu entre les deux. Étiqueté « estimé » tant que vous n'avez pas confirmé qu'il vient de la source.
 - Un seul moteur traite démo, replay, backtest et simulation continue. Il ne reçoit que des événements déjà arrivés.
 - **Trou.** Un numéro de séquence absent bloque les nouvelles entrées. Le blocage cesse quand tous les messages manquants sont arrivés, après une resynchronisation, ou à la séance suivante. Une minute dont il manque une partie garde ses mesures passées, mais son RVOL vaut N/D, et le RVOL cumulé vaut N/D jusqu'à la fin de la séance.
 - **Silence.** Un actif sans message depuis 5 s est « calme » si un autre reçoit encore, sinon c'est la source qui est muette. Les deux bloquent les entrées, avec un motif différent.

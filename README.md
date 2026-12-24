@@ -44,7 +44,7 @@ Le dossier `page` se dépose tel quel sur n'importe quel hébergement de fichier
 - **Bot simulé** : observation, assisté ou automatique ; scalping, day trading ou hybride ; risque commun aux trois actifs.
 - **Macro** : calendrier, surprises, réaction des marchés, suspension des entrées, sources publiques BLS, Census, Fed, Fed de New York et Trésor ; BCE, Banque d'Angleterre et Banque du Japon en option.
 - **Replay et laboratoire** : pas à pas, retour arrière exact, comparaison des sorties, coûts, optimisation, test final scellé.
-- **Imports locaux** : CSV, Parquet, ICS, tableaux du BEA et fichiers XML de la Réserve fédérale, fichier lu en continu.
+- **Imports locaux** : exports de NinjaTrader et de Sierra Chart, CSV, Parquet, ICS, tableaux du BEA et fichiers XML de la Réserve fédérale, fichier lu en continu.
 
 ## Documentation
 
