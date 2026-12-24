@@ -11,6 +11,7 @@ const [, , BASE, OUT] = process.argv;
   await step("Lancer l'analyse"); await p.locator(".tile .hz").nth(5).waitFor(); assert.equal(new Date((await st()).now / 1000).toISOString().slice(11, 16), "14:00"); ok("analyser : six lignes à 10:00 New York");
   await step("Activer sur l'exemple"); await p.getByText("GEX informatif").first().waitFor(); await shot("g2-gex");
   await p.locator(".tile .hz").first().click(); await p.locator(".drawer").getByText(/FICTIF/).first().waitFor(); await p.getByRole("button", { name: "Fermer" }).first().click();
+  await nav("Options · GEX"); await p.getByRole("button", { name: "Calls +100 %, puts −100 %" }).click(); await p.getByText("Net supposé", { exact: true }).waitFor(); await p.getByText("HYPOTHÈSE MANUELLE").waitFor(); await shot("g3-sable"); await nav("Marchés");
   await p.locator("header.top").getByRole("switch").click(); await p.getByText("GEX exclu").first().waitFor(); assert.equal(await p.getByText("GEX informatif").count(), 0); ok("GEX fictif informatif, puis retour aux six indicateurs");
   await step("Démarrer le bot"); await p.getByText("Bot actif").waitFor(); await p.getByText("Pourquoi le bot attend-il ?").waitFor(); await p.locator(".whyp .cond.ko").first().waitFor(); ok("bot en attente, condition manquante affichée");
   await step("Aller au prochain signal"); await p.locator(".sta", { hasText: "ORDRE EN ATTENTE" }).waitFor(); assert.equal(new Date((await st()).now / 1000).toISOString().slice(11, 16), "14:04"); ok("signal confirmé vers 10:04"); await shot("g4-signal");

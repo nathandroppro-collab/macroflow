@@ -1,0 +1,43 @@
+[
+ {
+  "date": "23/12/2026 23:35",
+  "note": "première mesure ; démarrage à froid mal mesuré ce jour-là (cache disque présent), donc retiré",
+  "version": "2.3.0",
+  "materiel": "4 cœurs, x86_64, Linux, Python 3.12.3",
+  "p99": [
+   0.13,
+   0.291,
+   0.383
+  ],
+  "analyse_p95": 15.7,
+  "froid_s": null,
+  "cpu": {}
+ },
+ {
+  "date": "24/12/2026 00:37",
+  "note": "version livrée",
+  "version": "2.3.0",
+  "materiel": "4 cœurs, x86_64, Linux, Python 3.12.3",
+  "p99": [
+   0.063,
+   0.089,
+   0.353
+  ],
+  "analyse_p95": 15.6,
+  "froid_s": 5.72,
+  "cpu": {
+   "50": {
+    "nav": 0.3553,
+    "srv": 0.0491,
+    "frames": 37.1896,
+    "kb": 25.6852
+   },
+   "250": {
+    "nav": 0.1672,
+    "srv": 0.0308,
+    "frames": 8.3202,
+    "kb": 6.8053
+   }
+  }
+ }
+]

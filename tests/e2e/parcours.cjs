@@ -15,7 +15,7 @@ const [, , BASE, OUT] = process.argv;
   await p.goto(BASE);
   await p.getByRole("button", { name: /Explorer la démo/ }).click();
   await p.locator(".tile .hz").nth(5).waitFor();
-  assert.equal(await p.locator(".tile .hz").count(), 6); assert.equal(await p.locator(".badge", { hasText: "DÉMO FICTIVE" }).count(), 1);
+  assert.equal(await p.locator(".tile .hz").count(), 6); assert.equal(await p.locator("header.top .badge", { hasText: "DONNÉES FICTIVES" }).count(), 1);
   assert.equal(await p.locator(".tiles").getByText("%", { exact: false }).filter({ hasText: /\d+ %\/100/ }).count(), 0);
   ok("un clic : trois actifs, deux horizons"); await shot("1-analyse");
   await p.locator(".tile .hz").first().click(); assert.equal(await p.locator(".drawer .card").count(), 6);
@@ -53,7 +53,7 @@ const [, , BASE, OUT] = process.argv;
   // GEX
   await nav("Options · GEX"); await p.getByRole("button", { name: "Charger l'exemple fictif" }).click(); await p.locator(".kp").waitFor(); await shot("7-gex");
   const sw = p.locator("header.top").getByRole("switch"); await sw.click(); assert.equal(await sw.getAttribute("aria-checked"), "true"); await nav("Marchés"); await p.getByRole("button", { name: "Analyser maintenant" }).click(); await p.getByText("GEX informatif").first().waitFor(); await sw.click(); await p.getByText("GEX exclu").first().waitFor(); assert.equal(await p.getByText("GEX informatif").count(), 0); ok("GEX activé puis retiré en un clic");
-  for (const [v, sel] of [["Footprint", ".flow canvas"], ["Macro et calendrier", ".stt"], ["Réaction des marchés", ".panel"], ["Conjoncture", ".ths"], ["Imports", ".drop"], ["Sources et latence", "table"], ["Laboratoire", ".labv"], ["Guide", ".steps"], ["Analyse", ".ac"]]) { await nav(v); await p.locator(sel).first().waitFor(); } ok("tous les onglets s'ouvrent");
+  for (const [v, sel] of [["Footprint", ".flow canvas"], ["Macro et calendrier", ".stt"], ["Réaction des marchés", ".panel"], ["Conjoncture", ".ths"], ["Imports", ".drop"], ["Sources et latence", "table"], ["Laboratoire", ".labv"], ["Guide", ".steps"], ["Analyse", ".ac"], ["Analyse", ".badge.big"]]) { await nav(v); await p.locator(sel).first().waitFor(); } ok("tous les onglets s'ouvrent");
   // vues compactes et persistance
   await nav("Marchés"); await p.getByRole("button", { name: "MGC", exact: true }).first().click(); const before = await st(); await p.waitForTimeout(300); await p.reload(); await p.locator(".tile.sel", { hasText: "MGC" }).waitFor(); assert.equal((await st()).now, before.now); assert.equal(await p.locator("dialog").count(), 0); ok("persistance après actualisation");
   for (const [w, h] of [[1366, 768], [820, 1180], [390, 844]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(250); const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert.ok(o <= 1, `débordement ${w} : ${o}`); assert.ok(await p.getByRole("button", { name: "Analyser maintenant" }).isVisible()); assert.ok(await p.getByRole("button", { name: "Arrêt d'urgence" }).isVisible()); await shot(`8-vue-${w}`); } ok("vues 1366, tablette et mobile");

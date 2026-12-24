@@ -211,6 +211,17 @@ def flip(ch: Chain, t, F, rng_pct=5.0, tick=.25, n=240, sensitivity=True):
     return out
 
 
+def sandbox(ch: Chain, t, F, flip_range, tick, call_share, put_share):
+    """Hypothèse manuelle : part nette des positions ouvertes supposée détenue par les teneurs de marché, par type d'option.
+
+    Le calcul porte sur une copie. Rien n'est conservé : ni l'analyse, ni les modèles, ni les niveaux affichés ne lisent ce résultat.
+    """
+    O = [replace(o, net=None if o.oi is None else (call_share if o.kind == "C" else put_share) * o.oi, net_method="hypothèse manuelle", net_at=None) for o in ch.options]
+    s = compute(replace(ch, options=O), t, F, flip_range, tick)
+    return {"ok": False, "reason": s["reason"]} if not s["ok"] else {"ok": True, "call_share": call_share, "put_share": put_share, "gross": s["gross"], **{k: s[k] for k in ("net", "regime", "flip", "F", "t")}, "used": False,
+                                                                    "label": "HYPOTHÈSE MANUELLE", "note": "Reste dans ce bac à sable : aucun effet sur l'analyse, les probabilités ou le bot."}
+
+
 def gex_features(snap, k, atr_points):
     """Variables candidates connues à t : net/brut, distances en ATR, part 0DTE, interaction avec la pression.
 

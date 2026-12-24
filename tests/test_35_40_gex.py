@@ -163,3 +163,21 @@ def test_40_desactivation_pendant_une_analyse_lente(client):
     J = client.get("/analyses/export?fmt=json").json()
     x = next(q for q in J if q["id"] == a["id"])["rows"][0]
     assert x["gex_requested"] and x["gex_status"] == "informatif" and x["gex_used_in_model"] is False and x["gex"]["ages"] and x["gex"]["coverage"] is not None
+
+
+def test_bac_a_sable_isole(client):
+    """Une hypothèse manuelle donne un net et un Flip supposés, sans changer ni la chaîne, ni les niveaux, ni l'analyse, ni les ordres."""
+    from macroflow.gex.core import sandbox, Chain, Opt
+    t = at(DEMO_DAY, "10:00")
+    c = Chain("T", "MES", "MES-DEMO", [Opt("a", "C", 100, t + 86400 * SEC, 5, oi=100, gamma=.02, gamma_unit="per_point", iv=None, oi_at=t, vol_at=t)], 100.0, t, t)
+    x = sandbox(c, t, 100.0, 5, .25, -.2, 1)
+    assert round(x["gross"], 6) == 1000 and round(x["net"], 6) == -200 and x["used"] is False and x["label"] == "HYPOTHÈSE MANUELLE" and c.options[0].net is None      # la chaîne d'origine garde un signe inconnu
+    assert client.post("/gex/sandbox", json={"inst": "MES", "call_share": 1, "put_share": -1}).status_code == 400          # aucune chaîne chargée
+    client.post("/gex/demo"); g = lambda: client.get("/gex?inst=MES").json()
+    aid = launch(client, include_gex=True)["id"]
+    A, G, S = client.get(f"/analyses/{aid}").json(), g(), client.get("/state").json()
+    b = client.post("/gex/sandbox", json={"inst": "MES", "call_share": 1, "put_share": -1}).json()
+    assert b["ok"] and b["net"] != G["snapshot"]["net"] and b["flip"]["curve"]
+    B = client.get(f"/analyses/{aid}").json(); A.pop("elapsed_ms"), B.pop("elapsed_ms")
+    assert g() == G and B == A and client.get("/state").json()["orders"] == S["orders"]
+    assert client.post("/gex/sandbox", json={"inst": "MES", "call_share": 2, "put_share": 0}).status_code == 422

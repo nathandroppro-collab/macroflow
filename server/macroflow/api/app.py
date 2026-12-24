@@ -55,6 +55,13 @@ class AnalysisIn(M):
     config_id: int | None = None
 
 
+class SandboxIn(M):
+    inst: Inst
+    mode: Mode = "demo"
+    call_share: float = Field(ge=-1, le=1)
+    put_share: float = Field(ge=-1, le=1)
+
+
 class GexIn(M):
     include_gex: bool
 
@@ -981,6 +988,17 @@ def create_app(var: Path | None = None) -> FastAPI:
         c = hub.analysis.chains.get(mode, {})
         c.pop(inst, None) if inst else c.clear()
         return {"ok": True}
+
+    @app.post("/gex/sandbox")
+    def gex_sandbox(b: SandboxIn):
+        """Net et Gamma Flip sous une hypothèse saisie à la main. Rien n'est enregistré."""
+        rt = hub.rt(b.mode)
+        ch, _, cfg, now = hub.analysis.gex_live(rt, b.inst) if b.inst in rt.eng.states else (None, None, None, None)
+        if ch is None:
+            raise ValueError("Aucune chaîne d'options pour cet actif : chargez l'exemple fictif ou importez un fichier")
+        st = rt.eng.states[b.inst]
+        px = st.last * st.spec.tick if st.last is not None and ch.fictive == rt.fictive and ch.matched else ch.underlying
+        return G.sandbox(ch, now, px, cfg.gex_flip_range, st.spec.tick, b.call_share, b.put_share)
 
     @app.post("/gex/import")
     def gex_import(token: str, inst: Inst, mode: Mode = "replay", source: str = "Import local", matched: bool = False, fictive: bool = False, oi_universe: float | None = None, delayed: bool = False, dataset: str | None = None):

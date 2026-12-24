@@ -19,7 +19,7 @@ span.vw { color: var(--vwap); }
 .ana { display: flex; align-items: center; gap: 6px; } .ana .btn.main { min-width: 158px; }
 .clk { display: flex; gap: 14px; margin-left: auto; } .clk div { display: grid; line-height: 1.2; } .clk span { font-size: 11px; color: var(--mute); } .clk b { font: 500 13px var(--ui); }
 .mode, .botc { display: flex; align-items: center; gap: 7px; } .st { font: 500 12px var(--ui); white-space: nowrap; }
-.badge { font: 600 11px/1 var(--cd); letter-spacing: .03em; padding: 5px 8px; border-radius: 3px; white-space: nowrap; background: var(--am); color: #1A1204; } .badge.replay { background: #8FB9FF; color: #0B1626; } .badge.file { background: transparent; box-shadow: inset 0 0 0 1px var(--am); color: var(--am); }
+.badge { font: 600 11px/1 var(--cd); letter-spacing: .03em; padding: 5px 8px; border-radius: 3px; white-space: nowrap; background: var(--am); color: #1A1204; } .badge.big { font-size: 15px; padding: 7px 12px; } .badge.replay { background: #8FB9FF; color: #0B1626; } .badge.file { background: transparent; box-shadow: inset 0 0 0 1px var(--am); color: var(--am); }
 
 .rail { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 4px 0 8px; }
 .rail h3 { font: 500 11px var(--ui); color: var(--dim); margin: 9px 12px 3px; }

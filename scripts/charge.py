@@ -1,9 +1,10 @@
 """Mesure de charge locale : réception -> indicateurs à jour, trois actifs, débits 1x, 5x et 10x. Données FICTIVES.
 
-    python scripts/charge.py            écrit docs/RAPPORT_CHARGE.md
+    python scripts/charge.py                       écrit docs/RAPPORT_CHARGE.md
+    python scripts/charge.py --note "avant ..."    ajoute une mesure commentée à l'historique, pour comparer avant et après un changement
 """
 from __future__ import annotations
-import gc, os, platform, sys, time
+import argparse, gc, json, os, platform, shutil, socket, statistics, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
@@ -46,7 +47,6 @@ def one(factor, seconds):
 
 def analyses(n=30):
     """Clic -> vue complète, trois actifs et deux horizons : un départ à froid puis n lancements à chaud."""
-    import tempfile
     from macroflow.api.app import Hub
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         old, F.VAR = F.VAR, Path(d)                 # vrai démarrage à froid : ni cache mémoire, ni cache disque
@@ -69,9 +69,52 @@ def analyses(n=30):
             h.analysis.cache.clear()
             hot.append(go())
         h.close()
-        for x in (h.common, *h.dbs.values()):
-            x.close()
     return {"prep_s": round(prep, 2), "cold_ms": round(cold[0], 1), "full": quantiles([x[0] for x in hot]), "first": quantiles([x[1] for x in hot]), "rows": min(x[2] for x in hot), "over_10s": sum(x[0] > 10_000 for x in hot), "over_20s": sum(x[0] > 20_000 for x in hot)}
+
+
+def cadences(seconds=6, rounds=2):
+    """Mode fluide contre mode économe, sur cette machine : temps processeur du serveur et, si Playwright est présent, du navigateur."""
+    E2E = ROOT / "tests" / "e2e"
+    node = shutil.which("node")
+    nav = bool(node) and subprocess.run([node, "-e", "require('playwright')"], cwd=E2E, capture_output=True).returncode == 0
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, socket.socket() as s:
+        s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+        base = f"http://127.0.0.1:{port}"
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        get = lambda u: json.load(op.open(base + u, timeout=60))
+        post = lambda u, b: json.load(op.open(urllib.request.Request(base + u, json.dumps(b).encode(), {"Content-Type": "application/json"}), timeout=60))
+        srv = subprocess.Popen([sys.executable, "-m", "macroflow", "--no-browser", "--port", str(port)], env={**os.environ, "MACROFLOW_VAR": d, "PYTHONPATH": str(ROOT / "server")}, stdout=subprocess.DEVNULL)
+        try:
+            for _ in range(200):
+                try:
+                    get("/state"); break
+                except OSError:
+                    time.sleep(.1)
+            if nav:
+                r = subprocess.run([node, "cadence.cjs", base, str(seconds), str(rounds)], cwd=E2E, capture_output=True, text=True, timeout=180)
+                L = [json.loads(x) for x in r.stdout.splitlines() if x.startswith("{")]
+            else:
+                from websockets.sync.client import connect
+                L = []
+                for i in range(rounds):
+                    for ms in ((250, 50) if i % 2 else (50, 250)):
+                        post("/replay", {"action": "load", "source": {"type": "scenario", "key": "demo"}})
+                        with connect(f"ws://127.0.0.1:{port}/stream?mode=demo", max_size=None, proxy=None) as w:
+                            w.send(json.dumps({"type": "rate", "ms": ms}))
+                            post("/replay", {"action": "play", "speed": 20}); time.sleep(.4)
+                            a, t, n, k = get("/health")["cpu_s"], time.perf_counter(), 0, 0
+                            while time.perf_counter() - t < seconds:
+                                try:
+                                    k += len(w.recv(timeout=.3)); n += 1
+                                except TimeoutError:
+                                    pass
+                            z, el = get("/health")["cpu_s"], time.perf_counter() - t
+                        post("/replay", {"action": "pause"})
+                        L.append({"ms": ms, "nav": None, "srv": (z - a) / el, "frames": n / el, "kb": k / 1024 / el})
+        finally:
+            srv.terminate(); srv.wait(10)
+    m = lambda ms, k: None if any(x[k] is None for x in L) or not L else statistics.mean(x[k] for x in L if x["ms"] == ms)
+    return {ms: {k: m(ms, k) for k in ("nav", "srv", "frames", "kb")} for ms in (50, 250)} if L else {}
 
 
 def measure(seconds=6.0):
@@ -82,15 +125,34 @@ def measure(seconds=6.0):
 
 
 def main():
-    r, a = measure(), analyses()
-    f = lambda x: "N/D" if x is None else f"{x:.3f}".replace(".", ",")
-    L = ["# Rapport de charge local", "", r["note"], "", f"MACROFLOW {r['version']} · {r['hardware']} · dérive entre horloge murale et horloge monotone : {f(r['drift_ms'])} ms", "", "## Réception locale → indicateurs à jour", "",
-         f"Trois actifs en parallèle. Débit de référence : {BASE} événements/s. Objectif : p99 ≤ 5 ms. L'attente en file est comprise.", "", "| Débit | Événements/s réels | p50 ms | p95 ms | p99 ms | Max ms | File max | Rattrapage ms | Pertes | Objectif |", "|---|---|---|---|---|---|---|---|---|---|"]
+    p = argparse.ArgumentParser(description="Mesure de charge locale")
+    p.add_argument("--note", default="", help="commentaire ajouté à l'historique, par exemple « avant » ou « après »")
+    note = p.parse_args().note
+    r, a, c = measure(), analyses(), cadences()
+    f = lambda x, d=3: "N/D" if x is None else f"{x:.{d}f}".replace(".", ",")
+    pc = lambda x: "N/D" if x is None else f"{100 * x:.1f} %".replace(".", ",")
+    H = ROOT / "docs" / "mesures.json"
+    hist = json.loads(H.read_text("utf-8")) if H.exists() else []
+    hist.append({"date": time.strftime("%d/%m/%Y %H:%M"), "note": note, "version": r["version"], "materiel": r["hardware"], "p99": [round(x["p99"], 3) for x in r["runs"]], "analyse_p95": round(a["full"]["p95"], 1), "froid_s": a["prep_s"],
+                 "cpu": {str(k): {q: None if v[q] is None else round(v[q], 4) for q in v} for k, v in c.items()}})
+    hist = hist[-30:]
+    H.write_text(json.dumps(hist, ensure_ascii=False, indent=1) + "\n", "utf-8")
+    L = ["# Rapport de charge local", "", "> Écrit par `python scripts/charge.py`. " + r["note"], "", f"MACROFLOW {r['version']} · {r['hardware']} · mesuré le {hist[-1]['date']} · dérive entre horloge murale et horloge monotone : {f(r['drift_ms'])} ms", "", "## Réception locale → indicateurs à jour", "",
+         f"Trois actifs en parallèle. Débit de référence : {BASE} événements/s, soit une trentaine de fois le débit moyen de la démo. Objectif : p99 ≤ 5 ms. L'attente en file est comprise.", "", "| Débit | Événements/s réels | p50 ms | p95 ms | p99 ms | Max ms | File max | Rattrapage ms | Pertes | Objectif |", "|---|---|---|---|---|---|---|---|---|---|"]
     L += [f"| {x['factor']}× | {x['real_eps']} | {f(x['p50'])} | {f(x['p95'])} | {f(x['p99'])} | {f(x['max'])} | {x['queue_max']} | {f(x['catchup_ms'])} | {x['lost']} | {'atteint' if x['p99'] <= 5 else 'NON ATTEINT'} |" for x in r["runs"]]
     L += ["", "Par actif, à 10× :", "", "| Actif | n | p50 | p95 | p99 | Max |", "|---|---|---|---|---|---|"] + [f"| {k} | {v['n']} | {f(v['p50'])} | {f(v['p95'])} | {f(v['p99'])} | {f(v['max'])} |" for k, v in r["runs"][-1]["insts"].items()]
-    L += ["", "## « Analyser maintenant »", "", f"Préparation à froid des séances de référence : {f(a['prep_s'])} s. Première analyse ensuite : {f(a['cold_ms'])} ms.", "", f"30 lancements à chaud, trois actifs et deux horizons, cache vidé à chaque fois ({a['rows']} lignes complètes sur 6) :", "",
-          "| Mesure | p50 ms | p95 ms | Max ms |", "|---|---|---|---|", f"| Clic → premier résultat (serveur) | {f(a['first']['p50'])} | {f(a['first']['p95'])} | {f(a['first']['max'])} |", f"| Clic → vue complète (serveur) | {f(a['full']['p50'])} | {f(a['full']['p95'])} | {f(a['full']['max'])} |", "",
-          f"Dépassements de 10 s : {a['over_10s']}. Dépassements de 20 s : {a['over_20s']}.", ""]
+    L += ["", "## « Analyser maintenant »", "", f"Démarrage à froid, sans aucun cache : {f(a['prep_s'], 2)} s pour préparer les séances de référence. Première analyse ensuite : {f(a['cold_ms'], 1)} ms.", "", f"30 lancements à chaud, trois actifs et deux horizons, cache vidé à chaque fois ({a['rows']} lignes complètes sur 6) :", "",
+          "| Mesure | p50 ms | p95 ms | Max ms |", "|---|---|---|---|", f"| Clic → premier résultat (serveur) | {f(a['first']['p50'], 1)} | {f(a['first']['p95'], 1)} | {f(a['first']['max'], 1)} |", f"| Clic → vue complète (serveur) | {f(a['full']['p50'], 1)} | {f(a['full']['p95'], 1)} | {f(a['full']['max'], 1)} |", "",
+          f"Dépassements de 10 s : {a['over_10s']}. Dépassements de 20 s : {a['over_20s']}.", "", "## Mode fluide contre mode économe", ""]
+    if c:
+        L += ["Démo lue à 20×, écran Marchés en 1920×1080, moyenne de deux passages en ordre alterné. 100 % représente un cœur entièrement occupé.", "", "| Rythme | Processeur, serveur | Processeur, navigateur | Messages/s | Débit Ko/s |", "|---|---|---|---|---|"]
+        L += [f"| {'Fluide' if k == 50 else 'Économe'} {k} ms | {pc(v['srv'])} | {pc(v['nav'])} | {f(v['frames'], 1)} | {f(v['kb'], 1)} |" for k, v in c.items()]
+        t = [sum(x for x in (v["srv"], v["nav"]) if x is not None) for v in c.values()]
+        L += ["", f"Le mode économe consomme {100 * (1 - t[1] / t[0]):.0f} % de processeur en moins sur cette machine. " + ("Le navigateur mesuré dessine sans carte graphique : sur un PC équipé, sa part est plus faible." if c[50]["nav"] is not None else "Navigateur non mesuré : Node.js et Playwright sont absents."), "", "Le rythme ne change que l'affichage : le moteur traite chaque événement dans les deux cas."]
+    else:
+        L += ["Non mesuré : le serveur ou le navigateur n'a pas répondu pendant l'essai."]
+    L += ["", "## Historique des mesures", "", "À comparer seulement sur la même machine. Pour juger une optimisation : une mesure avec `--note avant`, le changement, puis une mesure avec `--note après`.", "", "| Date | Note | p99 à 1× / 5× / 10× ms | Analyse p95 ms | À froid s |", "|---|---|---|---|---|"]
+    L += [f"| {h['date']} | {h['note'] or '—'} | {' / '.join(f(x) for x in h['p99'])} | {f(h['analyse_p95'], 1)} | {f(h['froid_s'], 2)} |" for h in hist] + [""]
     (ROOT / "docs" / "RAPPORT_CHARGE.md").write_text("\n".join(L), "utf-8")
     print("\n".join(L))
 
