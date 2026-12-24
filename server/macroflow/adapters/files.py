@@ -4,11 +4,10 @@ import csv, io, json, re, shutil, time, uuid
 from collections import OrderedDict
 from datetime import datetime, date, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
-from ..timeutil import to_us, SEC, MIN, ny_date, iso
+from ..timeutil import to_us, SEC, MIN, ny_date, iso, parse_iso, number, zone as zone_of
 from ..instruments import SPECS, ROOTS, Contract, select_contract
 from ..calendars.market import MarketCalendar
 from .synthetic import Ticks, to_events, merge, LAT
@@ -59,22 +58,14 @@ def detect(cols: list[str]) -> dict:
     return {"kind": best[1], "mapping": best[2], "missing": best[3]}
 
 
-def _time(v, tz):
+def _time(v, tz, f=""):
     if isinstance(v, datetime):
         return to_us(v if v.tzinfo else v.replace(tzinfo=tz))
-    s = str(v).strip()
+    s = str(v if v is not None else "").strip()
     if re.fullmatch(r"\d{10,19}", s):
         n = int(s)
         return n * SEC if n < 10**11 else n * 1000 if n < 10**14 else n if n < 10**17 else n // 1000
-    dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
-    return to_us(dt if dt.tzinfo else dt.replace(tzinfo=tz))
-
-
-def _num(v):
-    x = float(str(v).replace(" ", "").replace(",", ".")) if not isinstance(v, (int, float)) else float(v)
-    if x != x or abs(x) == float("inf"):
-        raise ValueError("nombre non fini")
-    return x
+    return parse_iso(s, tz, f)
 
 
 def root_of(sym: str):
@@ -84,7 +75,7 @@ def root_of(sym: str):
 
 def parse(path: Path, kind: str, mapping: dict, tz: str = "UTC", limit: int | None = None):
     """Contrôle chaque ligne. Renvoie (colonnes validées, rapport)."""
-    zone = ZoneInfo(tz)
+    zone = zone_of(tz)
     _, rows = read_rows(path)
     g = lambda r, f: r.get(mapping.get(f)) if mapping.get(f) else None
     out: dict[str, list] = {}
@@ -108,7 +99,7 @@ def parse(path: Path, kind: str, mapping: dict, tz: str = "UTC", limit: int | No
             sp = SPECS[root]
 
             def px(f):
-                v = _num(g(r, f))
+                v = number(g(r, f), f)
                 t = sp.ticks(v)
                 if t is None:
                     raise ValueError(f"{f} = {v:g} hors incrément de {sp.tick:g}")
@@ -116,7 +107,7 @@ def parse(path: Path, kind: str, mapping: dict, tz: str = "UTC", limit: int | No
                     raise ValueError(f"{f} doit être positif")
                 return t
             if kind == "bars":
-                t = _time(g(r, "start_utc"), zone)
+                t = _time(g(r, "start_utc"), zone, "start_utc")
                 tf = str(g(r, "timeframe") or "1").lower().rstrip("min").strip() or "1"
                 if tf != "1":
                     raise ValueError("seules les bougies 1 minute sont acceptées ; les autres sont reconstruites")
@@ -128,28 +119,28 @@ def parse(path: Path, kind: str, mapping: dict, tz: str = "UTC", limit: int | No
                 o, h, l, c = (px(f) for f in ("open", "high", "low", "close"))
                 if not (l <= min(o, c) and h >= max(o, c)):
                     raise ValueError("haut / bas incohérents avec ouverture et clôture")
-                v = int(_num(g(r, "volume")))
+                v = int(number(g(r, "volume"), "volume"))
                 if v < 0:
                     raise ValueError("volume négatif")
                 push(root=root, contract=sym, t=t, recv=t + MIN, o=o, h=h, l=l, c=c, v=v)
             else:
-                t = _time(g(r, "event_time_utc"), zone)
+                t = _time(g(r, "event_time_utc"), zone, "event_time_utc")
                 rv = g(r, "received_at_utc")
-                rc = _time(rv, zone) if rv not in (None, "") else None
+                rc = _time(rv, zone, "received_at_utc") if rv not in (None, "") else None
                 if rc is not None and rc < t:
                     W("réception antérieure à l'événement, horloge à vérifier")
                 sq = g(r, "sequence")
-                sq = int(_num(sq)) if sq not in (None, "") else -1
+                sq = int(number(sq, "sequence")) if sq not in (None, "") else -1
                 if kind == "quotes":
                     b, a = px("best_bid"), px("best_ask")
-                    bs, as_ = int(_num(g(r, "bid_size"))), int(_num(g(r, "ask_size")))
+                    bs, as_ = int(number(g(r, "bid_size"), "bid_size")), int(number(g(r, "ask_size"), "ask_size"))
                     if a <= b:
                         W("cotation verrouillée ou croisée ignorée"); continue
                     if min(bs, as_) <= 0:
                         raise ValueError("taille de cotation invalide")
                     push(root=root, contract=sym, t=t, recv=rc if rc is not None else t + LAT, seq=sq, bid=b, bsz=bs, ask=a, asz=as_)
                 else:
-                    q = _num(g(r, "quantity"))
+                    q = number(g(r, "quantity"), "quantity")
                     if q <= 0 or q != int(q):
                         raise ValueError(f"quantité {q:g} invalide (entier positif attendu)")
                     fl = str(g(r, "flags") or "").upper()

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, asdict
 
 ROLE = {"entry": "d'entrée", "stop": "de protection", "tp1": "TP1", "tp2": "TP2", "tp3": "objectif final", "exit": "de sortie", "reduce": "de réduction"}
 TYP = {"market": "au marché", "limit": "à cours limité", "stop": "stop"}
-LIVE = ("soumis", "accepté", "déclenché", "partiel")
+LIVE = ("soumis", "accepté", "déclenché", "partiel")        # états finals : exécuté, annulé, expiré, rejeté
 
 
 @dataclass
@@ -53,12 +53,30 @@ class Broker:
         if oid in self.orders:
             return self.orders[oid]
         o = Order(rem=kw["qty"], **kw)
+        self.orders[o.order_id] = o
+        why = self.invalid(o)
+        if why:                                 # refusé avant acceptation : jamais placé au carnet simulé
+            o.status, o.reason, o.rem = "rejeté", why, 0
+            self.e.log("ORDRE", o.inst, f"Ordre {ROLE.get(o.role, o.role)} rejeté : {why}", order=o.order_id, px=o.px, qty=o.qty, trade=o.trade_id)
+            return o
         if o.typ == "market":
             o.t_exec = o.t_active
-        self.orders[o.order_id] = o
         self.work[o.inst].append(o)
         self.e.log("ORDRE", o.inst, f"Ordre {ROLE[o.role]} {TYP[o.typ]} soumis : {'achat' if o.side > 0 else 'vente'} de {o.qty}", order=o.order_id, px=o.px, qty=o.qty, trade=o.trade_id)
         return o
+
+    @staticmethod
+    def invalid(o: Order) -> str:
+        """Motif de rejet, ou chaîne vide."""
+        if o.typ not in TYP or o.role not in ROLE:
+            return "type d'ordre inconnu"
+        if o.side not in (1, -1):
+            return "sens inconnu"
+        if o.qty <= 0 or int(o.qty) != o.qty:
+            return "quantité nulle ou non entière"
+        if o.typ != "market" and (o.px is None or o.px <= 0 or int(o.px) != o.px):
+            return "prix absent ou hors de la grille de ticks"
+        return ""
 
     def cancel(self, o: Order, reason: str, status="annulé"):
         if o.live:

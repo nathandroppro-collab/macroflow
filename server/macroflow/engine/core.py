@@ -459,6 +459,9 @@ class Engine:
         now = self.now
         o = self.broker.submit(order_id="O:" + s.signal_id + ":E", inst=s.inst, role="entry", side=s.side, typ="stop", qty=s.qty, px=s.trigger, t_submit=now,
                                t_active=now + c.latency_ms * 1000, t_expire=expires or t + c.entry_valid_min * MIN, intent_id=iid)
+        if o.status == "rejeté":
+            self.risk.release(iid)
+            return self._refuse(s, cond("order", "Ordre simulé", "rejeté", "accepté", False, action=o.reason))
         self.intents[iid] = {"inst": s.inst, "signal": s, "order": o, "budget": budget, "cents": cents}
         s.status = "ordre en attente"
         self.log("SIGNAL", s.inst, f"{'Achat' if s.side > 0 else 'Vente'} stop {s.qty} à {st.spec.price(s.trigger):.2f}, stop {st.spec.price(s.stop):.2f}, risque {cents / 100:.2f} USD, stratégie {s.strat}",

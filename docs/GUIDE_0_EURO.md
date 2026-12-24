@@ -1,0 +1,57 @@
+# Utiliser MACROFLOW à 0 €
+
+## Coûts vérifiés
+
+| Poste | Au départ | Par mois | À l'usage |
+|---|---|---|---|
+| Logiciel MACROFLOW | 0 € | 0 € | 0 € |
+| Python et dépendances (licences libres) | 0 € | 0 € | 0 € |
+| Données fictives, scénarios, exemples | 0 € | 0 € | 0 € |
+| Import de vos propres fichiers | 0 € | 0 € | 0 € |
+| Sources macro publiques (BLS, Fed, Trésor US) | 0 € | 0 € | 0 € |
+| Hébergement : votre PC | 0 € | 0 € | 0 € |
+| Intelligence artificielle : aucune, textes produits par des règles locales | 0 € | 0 € | 0 € |
+
+Aucun compte, aucune clé, aucune carte bancaire, aucun essai. Le test 27 échoue si un service payant, une clé obligatoire ou un domaine non prévu apparaît dans le code. Restent à votre charge : le PC, l'électricité et votre accès Internet habituel.
+
+Les 50 000 USD de capital, les frais et la marge affichés sont des hypothèses de calcul, pas une somme à verser.
+
+## Hors ligne
+
+Internet sert une seule fois, pour installer les dépendances. Ensuite tout fonctionne sans réseau : démo, analyse, GEX fictif, bot, replay, laboratoire, imports et exports. Polices et graphiques sont dans le projet.
+
+## Importer vos données
+
+Onglet **Imports** : CSV ou Parquet. Le fichier ne quitte pas votre PC.
+
+| Votre fichier contient | Ce qui fonctionne |
+|---|---|
+| Transactions signées et cotations | Tout : six indicateurs, stratégie stricte, replay |
+| Transactions sans sens, et cotations | Côtés estimés, étiquetés. Stratégie stricte refusée, expérience séparée possible |
+| Bougies 1 minute | VWAP approché, ATR, RVOL, variante OHLCV du laboratoire |
+
+Il faut aussi au moins 10 séances antérieures pour le RVOL, et le droit d'utiliser ces données. **MACROFLOW ne fournit pas d'historique réel MES, MNQ ou MGC** : il n'a trouvé aucune source gratuite, officielle et autorisée à vous proposer.
+
+## Actualiser la macro gratuitement
+
+Onglet **Conjoncture**, bouton **Synchroniser les sources gratuites**. Rien n'est téléchargé avant ce clic, sauf si vous activez le rafraîchissement automatique.
+
+| Source | Données | Rythme |
+|---|---|---|
+| BLS, API publique v1 | CPI et Core CPI (corrigés ou non), PPI, emploi non agricole, chômage, salaire horaire, JOLTS | mensuel |
+| Réserve fédérale, RSS | communiqués de politique monétaire, discours | à la publication |
+| Trésor américain, XML | taux 2, 10 et 30 ans, taux réel 10 ans, écart 10 − 2 ans, compensation d'inflation approchée | quotidien |
+
+Chaque source a un quota local plus strict que sa limite publiée et un cache daté. Quota atteint : les appels cessent, la date du prochain essai s'affiche, les données en cache restent visibles et marquées « ancien ».
+
+À importer vous-même, gratuitement : PCE et PIB depuis les tableaux du BEA, ventes au détail, allocations chômage, calendriers ICS ou CSV. Le détail est dans [SOURCES.md](SOURCES.md).
+
+## Ce que les données gratuites ne permettent pas
+
+- **Le marché en direct.** Aucun flux gratuit et autorisé de transactions CME ou COMEX. MACROFLOW ne montre jamais une donnée différée comme du temps réel.
+- **Les cotations différées du CME.** À consulter sur leur site. Elles ne sont ni extraites, ni utilisées pour le scalping.
+- **Le consensus des analystes.** Pas de source gratuite vérifiée. Vous pouvez saisir votre propre estimation : elle porte l'étiquette « estimation personnelle » et reste séparée d'un consensus.
+- **La seconde exacte d'une publication.** Un flux RSS ou une API interrogée ne garantit pas une diffusion immédiate. L'heure de réception affichée est celle de votre PC.
+- **ISM et PMI.** Données sous licence.
+- **Les positions des teneurs de marché.** Sans elles, le GEX net et le Gamma Flip valent N/D. Le bac à sable permet d'essayer une hypothèse, à part.
+- **Des probabilités de marché.** Il faut des centaines de séances réelles, signées et autorisées. Sans elles, MACROFLOW affiche des scores sur 100, jamais de pourcentage de réussite.

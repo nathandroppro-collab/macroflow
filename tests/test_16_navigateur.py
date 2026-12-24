@@ -30,7 +30,7 @@ def browse(tmp_path, script, *args, minimum):
 
 
 def test_16_parcours_navigateur(tmp_path):
-    browse(tmp_path, "parcours.cjs", minimum=14)
+    browse(tmp_path, "parcours.cjs", minimum=16)
 
 
 def test_16_guide_navigateur(tmp_path):

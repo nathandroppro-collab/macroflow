@@ -1,0 +1,89 @@
+# Guide d'utilisation
+
+## La démo en cinq minutes
+
+L'onglet **Guide** (code `AID`) contient un bouton pour chaque étape. Voici ce que vous devez voir.
+
+| # | Où cliquer | Ce qui se passe |
+|---|---|---|
+| 1 | **Explorer la démo** à l'ouverture, ou **Analyser maintenant** en haut à gauche | Trois actifs, deux horizons, trois scores sur 100 chacun. Il est 10:00 à New York, l'annonce fictive tombe dans 30 minutes |
+| 2 | Une ligne **5 min** ou **30 min** dans une fiche | « Pourquoi ce résultat ? » : les six indicateurs, leur règle, leur rôle dans le score |
+| 3 | Guide, **Activer sur l'exemple** | Le GEX d'une chaîne fictive s'ajoute, marqué « GEX informatif ». Il ne change aucun score : ses données sont inventées et aucun modèle enrichi n'est validé |
+| 4 | L'interrupteur **Inclure le GEX dans l'analyse** | Retour immédiat aux six indicateurs, chiffres identiques |
+| 5 | **Démarrer le bot** | La colonne de droite dit ce qu'il attend : « Attendre le retour du prix sur le VWAP » |
+| 6 | **Prochain signal** | 10:04 : signal confirmé sur MES, stop d'achat en attente, risque et quantité affichés |
+| 7 | **100×** puis **Lecture** | Objectifs partiels à 10:07 et 10:10. À 10:20, les entrées sont suspendues. À 10:30, l'annonce tombe et le stop suiveur solde le trade |
+| 8 | Guide, **Aller à 10:31** | Surprise de +0,1 point, réaction des trois marchés côte à côte, entrées suspendues |
+| 9 | **+ 1 bougie** jusqu'à 10:41 | La suspension se lève. Le bot exige un spread stable et une barre entièrement postérieure |
+| 10 | Guide, **Voir le refus** | Autre scénario : MES et MNQ confirment à la même minute, le second est refusé par la limite de groupe |
+| | *Variante :* Atelier de stratégie, **Risque**, risque par trade à 0,01 %, **Enregistrer et activer**, **Recommencer**, **Démarrer le bot**, **Prochain refus** | Entrée trop risquée pour le budget : « Quantité admissible : 0 ». **Profil initial** rétablit les réglages |
+| 11 | Guide, **Ouvrir le laboratoire**, puis **Lancer l'étude** | Scalping, day trading et hybride à partir des mêmes entrées |
+
+**Ce que la démo ne prouve pas :** ni gain, ni qualité de prévision, ni vitesse de marché réel. Ses données sont fabriquées pour montrer chaque situation.
+
+## Se repérer
+
+- **À gauche**, les fonctions, toujours visibles. `Ctrl K` cherche une fonction par nom ou par code.
+- **En haut**, l'analyse, les horloges, l'âge des données, le bot, l'arrêt d'urgence.
+- **Dessous**, la lecture du scénario. Un clic sur la barre de temps déplace le replay. La suite n'est jamais montrée.
+- `1` `2` `3` changent d'actif, `Espace` lance ou met en pause, `→` avance d'une bougie, `A` analyse. Aucun raccourci ne passe d'ordre.
+- Les panneaux se redimensionnent à la souris. Dispositions et calques sont mémorisés.
+
+## Lire une analyse
+
+Les trois nombres se partagent 100 points. Ce sont des **appuis techniques**, pas des chances. « Indécis » : les deux premiers scénarios se valent. « Contradictoire » : le prix et le flux d'ordres s'opposent. « Range » : un vrai scénario de marché latéral, pas une absence de réponse.
+
+La ligne du bas donne le nombre d'indicateurs exploitables, la qualité des données, l'heure de fin de la projection et le statut du GEX. Une analyse n'ouvre, ne modifie et n'annule jamais un ordre.
+
+Après l'échéance, l'onglet **Analyse** compare la prévision figée au résultat observé.
+
+## Le bot de simulation
+
+| Politique | Effet |
+|---|---|
+| Observation | Explique les signaux, n'ouvre rien |
+| Assisté | Vous confirmez chaque ordre simulé. Une proposition périmée est annulée |
+| Automatique | Place chaque ordre simulé conforme |
+
+Les trois passent par le même contrôle du risque. **Pause** bloque les entrées et continue de gérer les positions. **Arrêt d'urgence** demande en plus la clôture de tout : la position reste affichée tant que la sortie n'est pas exécutée.
+
+Tout se règle dans l'**Atelier de stratégie** : réglage global, exception par actif, valeur effective, aide et formule. Cloner, comparer, exporter et revenir au profil initial y sont possibles. Le panneau **Simuler un incident** provoque une coupure, des messages perdus, un spread élargi, des cotations figées ou un saut de prix.
+
+## Macro
+
+- **Macro et calendrier** : annonces du jeu, filtres, saisie d'une estimation ou d'une publication, report, annulation.
+- **Réaction des marchés** : les trois actifs autour de l'annonce, depuis l'heure officielle ou depuis la réception.
+- **Conjoncture** : séries, taux, résumé, synchronisation gratuite.
+
+Le calendrier d'un replay appartient à son jeu de données. Le calendrier public du jour ne s'y mélange jamais.
+
+## Importer un historique
+
+1. **Imports**, déposez `samples/petit/transactions.csv` pour essayer.
+2. Vérifiez les colonnes proposées et le fuseau, cochez ce qui est vrai, puis **Contrôler et importer**.
+3. Ajoutez les cotations au même jeu avec **Ajouter à**.
+4. Attachez si besoin un calendrier historique, puis **Rejouer cette séance**.
+
+Chaque ligne refusée est citée avec son motif. `samples/LISEZMOI.md` donne les résultats attendus, recalculables à la main.
+
+**Fichier mis à jour en continu** lit un CSV que votre propre outil complète. L'application reprend au bon endroit après une coupure. Si vos données ont un retard, indiquez-le : la source est alors dite différée.
+
+## Laboratoire
+
+| Étude | Question |
+|---|---|
+| Comparer les sorties | Quelle gestion donne quoi, à entrées égales ? |
+| Apport du filtre macro | Qu'évite-t-il, que fait-il manquer ? |
+| Apport de chaque filtre | Que se passe-t-il si on en retire un ? |
+| Coûts et délais | Le résultat résiste-t-il à des frais doublés ou triplés ? |
+| Optimisation limitée, validation glissante | Un réglage tient-il hors de la période où il a été choisi ? |
+
+L'optimisation choisit sur les données de développement et de validation. Le test final est **scellé** : vous l'ouvrez une seule fois, et cette ouverture est datée. Aucun résultat fictif ne porte de mention « rentable ».
+
+**Préparer les probabilités** entraîne un modèle local. Sur données fictives, le calcul est montré mais le modèle est toujours refusé.
+
+## Sauvegarder et reprendre
+
+L'état est enregistré en continu dans `var`. Fermez et rouvrez : l'heure du scénario, les positions, le journal et la dernière analyse reviennent. Exports CSV et JSON dans **Ordres et journal** et **Analyse**.
+
+Besoin d'aide sur un message : [ERREURS.md](ERREURS.md). Formules : [METHODES.md](METHODES.md). Réglages : [PARAMETRES.md](PARAMETRES.md).

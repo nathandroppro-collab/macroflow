@@ -21,6 +21,22 @@ const [, , BASE, OUT] = process.argv;
   await p.locator(".tile .hz").first().click(); assert.equal(await p.locator(".drawer .card").count(), 6);
   await p.locator(".drawer .card button").nth(0).click(); await p.getByText("V = 0,5 x clip").waitFor(); ok("six fiches et calcul détaillé"); await shot("2-pourquoi");
   await p.getByRole("button", { name: "Fermer" }).click();
+  // chaque nombre affiché est celui du moteur, sur les trois actifs et à plusieurs instants
+  const fr = (s) => Number(s.replace(/[\s\u00a0\u202f]/g, "").replace(",", ".").replace("−", "-")), seek = (t) => p.evaluate((t) => fetch("/replay", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "seek", t }) }), t);
+  const t0 = (await st()).now; let seen = 0;
+  for (const m of [3, 8, 9, 14, 20]) {
+    await seek(t0 + m * 60e6); await p.waitForTimeout(350);
+    const S = (await st()).insts;
+    for (const i of ["MES", "MNQ", "MGC"]) {
+      const T = p.locator(".tile", { hasText: `${i}-DEMO` }), d = S[i].decimals, near = (a, b, e, k) => { assert.ok(Math.abs(fr(a) - b) <= e, `${i} ${k} : affiché ${a}, moteur ${b}`); seen++; };
+      near(await T.locator(".px > b").innerText(), S[i].last, 1e-9, "dernier prix"); near((await T.locator(".ba > span").first().innerText()).split("×")[0], S[i].bid, 1e-9, "bid"); near((await T.locator(".ba > span").nth(1).innerText()).split("×")[0], S[i].ask, 1e-9, "ask");
+      const V = await T.locator(".dl > div").evaluateAll((L) => L.map((x) => x.querySelector("dd").textContent)); for (const [k, q, e] of [[0, "vwap", 0.5 * 10 ** -d + 1e-9], [1, "slope", 0.00501], [2, "d3", 0.00501], [3, "rvol", 0.00501], [4, "rvol_cum", 0.00501], [5, "atr5", 0.5 * 10 ** -d + 1e-9]]) if (S[i][q] != null) near(V[k], S[i][q], e, q);
+      await T.locator(".tk").click(); await p.waitForTimeout(250); const all = p.getByRole("button", { name: /Voir les \d+ contrôles/ }); if (await all.count()) await all.click();
+      const c = await p.evaluate((i) => fetch(`/conditions?inst=${i}`).then((r) => r.json()), i), A = new Map([...c.setup, ...c.gates, ...c.risk].filter((x) => typeof x.value === "number").map((x) => [x.label, x.value]));
+      for (const [k, v] of await p.locator(".whyp .cond").evaluateAll((L) => L.map((x) => [x.querySelector("div > span").textContent, x.querySelector(".cv > span").textContent]))) if (A.has(k)) near(v, A.get(k), 0.00051, k);
+    }
+  }
+  assert.ok(seen > 200); ok(`${seen} valeurs affichées égales à celles du moteur`); await p.locator(".tile .tk").first().click();
   // scénario de rebond
   await p.getByLabel("Scénario", { exact: true }).selectOption("rebond"); await p.waitForFunction(() => fetch("/state").then((r) => r.json()).then((s) => s.source.key === "rebond"));
   await p.getByRole("button", { name: "Démarrer le bot" }).click(); await p.getByText("Bot actif").waitFor();

@@ -1,0 +1,130 @@
+# Inventaire des sources gratuites
+
+> Page écrite par `python scripts/generer_docs.py` à partir du code. Ne la modifiez pas à la main.
+
+Aucune source ne demande de compte, de clé ou de moyen de paiement. Aucune n'est contactée sans votre action : bouton « Synchroniser les sources gratuites », « Tester la connexion » ou rafraîchissement automatique que vous activez.
+
+Domaines autorisés dans le code, et aucun autre : `api.bls.gov`, `home.treasury.gov`, `www.bls.gov`, `www.federalreserve.gov`.
+
+## Sources interrogeables
+
+### BLS · API publique v1
+
+- Adresse : `https://api.bls.gov/publicAPI/v1/timeseries/data/`
+- Accès : JSON sans inscription. Coût : 0 €
+- Limites : 25 requêtes par jour, 25 séries et 10 ans par requête. Quota appliqué ici : 20 requêtes par jour, 60 minutes au moins entre deux requêtes identiques
+- Fréquence officielle : mensuelle, à la publication officielle. Statut affiché : PUBLICATION OFFICIELLE
+- Droits : Domaine public américain ; citer le BLS. Calcul, stockage et replay locaux.
+- Vérification des conditions : NON RELUE directement. Limites annoncées par le BLS (25 requêtes, 25 séries, 10 ans) retrouvées par recherche le 23/12/2026. Page officielle non relue directement : consultez-la avant un usage régulier.
+- Conditions : https://www.bls.gov/developers/api_faqs.htm
+
+### BLS · flux RSS des publications
+
+- Adresse : `https://www.bls.gov/feed/bls_latest.rss`
+- Accès : RSS. Coût : 0 €
+- Limites : aucune limite chiffrée ; une requête par quart d'heure ici. Quota appliqué ici : 48 requêtes par jour, 15 minutes au moins entre deux requêtes identiques
+- Fréquence officielle : à la publication. Statut affiché : PUBLICATION OFFICIELLE
+- Droits : Domaine public américain ; citer le BLS.
+- Vérification des conditions : NON RELUE directement. Adresse et conditions non relues directement : à vérifier sur la page du BLS avant un usage régulier.
+- Conditions : https://www.bls.gov/feed/
+
+### BLS · calendrier des publications (ICS)
+
+- Adresse : `https://www.bls.gov/schedule/news_release/bls.ics`
+- Accès : ICS. Coût : 0 €
+- Limites : une requête par 12 heures ici. Quota appliqué ici : 4 requêtes par jour, 720 minutes au moins entre deux requêtes identiques
+- Fréquence officielle : annuelle, avec révisions. Statut affiché : PUBLICATION OFFICIELLE
+- Droits : Domaine public américain ; citer le BLS.
+- Vérification des conditions : NON RELUE directement. Adresse et conditions non relues directement : à vérifier sur la page du BLS avant un usage régulier.
+- Conditions : https://www.bls.gov/schedule/news_release/
+
+### Réserve fédérale · politique monétaire
+
+- Adresse : `https://www.federalreserve.gov/feeds/press_monetary.xml`
+- Accès : RSS. Coût : 0 €
+- Limites : aucune limite chiffrée ; une requête par 5 minutes ici. Quota appliqué ici : 200 requêtes par jour, 5 minutes au moins entre deux requêtes identiques
+- Fréquence officielle : à la publication. Statut affiché : PUBLICATION OFFICIELLE
+- Droits : Domaine public ; citer le Board of Governors.
+- Vérification des conditions : 2026-12-23. Page de la Réserve fédérale relue : contenu du domaine public, citation du Board demandée, logos et sceaux exclus.
+- Conditions : https://www.federalreserve.gov/feeds/feeds.htm
+
+### Réserve fédérale · discours
+
+- Adresse : `https://www.federalreserve.gov/feeds/speeches.xml`
+- Accès : RSS. Coût : 0 €
+- Limites : une requête par quart d'heure ici. Quota appliqué ici : 96 requêtes par jour, 15 minutes au moins entre deux requêtes identiques
+- Fréquence officielle : à la publication. Statut affiché : PUBLICATION OFFICIELLE
+- Droits : Domaine public ; citer le Board of Governors.
+- Vérification des conditions : 2026-12-23. Page de la Réserve fédérale relue : contenu du domaine public, citation du Board demandée, logos et sceaux exclus.
+- Conditions : https://www.federalreserve.gov/feeds/feeds.htm
+
+### Trésor US · courbe nominale
+
+- Adresse : `https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value={year}`
+- Accès : XML. Coût : 0 €
+- Limites : une requête par heure et par année ici. Quota appliqué ici : 40 requêtes par jour, 60 minutes au moins entre deux requêtes identiques
+- Fréquence officielle : quotidienne, après la clôture. Statut affiché : QUOTIDIEN
+- Droits : Domaine public américain.
+- Vérification des conditions : 2026-12-23. Documentation du flux XML du Trésor relue : adresse et paramètres conformes.
+- Conditions : https://home.treasury.gov/treasury-daily-interest-rate-xml-feed
+
+### Trésor US · courbe réelle
+
+- Adresse : `https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_real_yield_curve&field_tdr_date_value={year}`
+- Accès : XML. Coût : 0 €
+- Limites : une requête par heure et par année ici. Quota appliqué ici : 40 requêtes par jour, 60 minutes au moins entre deux requêtes identiques
+- Fréquence officielle : quotidienne, après la clôture. Statut affiché : QUOTIDIEN
+- Droits : Domaine public américain.
+- Vérification des conditions : 2026-12-23. Documentation du flux XML du Trésor relue : adresse et paramètres conformes.
+- Conditions : https://home.treasury.gov/treasury-daily-interest-rate-xml-feed
+
+## Séries récupérées
+
+| Série | Libellé | Thème | Unité publiée | Rythme | Corrigée des variations saisonnières |
+|---|---|---|---|---|---|
+| `CUSR0000SA0` | CPI, indice global CVS | inflation | indice 1982-84=100 | mensuel | oui |
+| `CUSR0000SA0L1E` | CPI sous-jacent, indice CVS | inflation | indice 1982-84=100 | mensuel | oui |
+| `CUUR0000SA0` | CPI, indice global non CVS | inflation | indice 1982-84=100 | mensuel | non |
+| `CUUR0000SA0L1E` | CPI sous-jacent, indice non CVS | inflation | indice 1982-84=100 | mensuel | non |
+| `WPSFD4` | PPI demande finale, indice CVS | inflation | indice nov. 2009=100 | mensuel | oui |
+| `CES0000000001` | Emploi non agricole, niveau | emploi | milliers d'emplois | mensuel | oui |
+| `LNS14000000` | Taux de chômage | emploi | % | mensuel | oui |
+| `CES0500000003` | Salaire horaire moyen | emploi | USD | mensuel | oui |
+| `JTS000000000000000JOL` | Offres d'emploi JOLTS | emploi | milliers | mensuel | oui |
+| `UST2Y` | Rendement US 2 ans | taux nominaux | % | quotidien | sans objet |
+| `UST10Y` | Rendement US 10 ans | taux nominaux | % | quotidien | sans objet |
+| `UST30Y` | Rendement US 30 ans | taux nominaux | % | quotidien | sans objet |
+| `TIPS10Y` | Rendement réel US 10 ans | taux réels | % | quotidien | sans objet |
+
+Un indice de niveau n'est jamais présenté comme un taux : les variations mensuelle et annuelle sont calculées à la demande et étiquetées. Grandeurs dérivées : écart 10 ans moins 2 ans en points de base, compensation d'inflation approchée (10 ans nominal moins 10 ans réel, à même date).
+
+## Séries sans accès automatique gratuit
+
+| Série | Solution prévue | Lien |
+|---|---|---|
+| PCE et Core PCE | Import des tableaux gratuits du BEA | https://www.bea.gov/data/personal-consumption-expenditures-price-index |
+| PIB réel annualisé | Import des tableaux gratuits du BEA | https://www.bea.gov/data/gdp/gross-domestic-product |
+| Ventes au détail | Import d'un fichier autorisé | https://www.census.gov/retail/index.html |
+| Production industrielle | Import d'un fichier autorisé | https://www.federalreserve.gov/releases/g17/ |
+| Demandes d'allocations chômage | Import d'un fichier autorisé | https://www.dol.gov/ui/data.pdf |
+| Projections et dot plot du FOMC | Publiés en PDF et HTML : consultation par le lien | https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm |
+| Fourchette cible des Fed Funds | Aucun flux chiffré sans clé retenu : consultation par le lien ou import | https://www.federalreserve.gov/monetarypolicy/openmarket.htm |
+| BCE, Banque d'Angleterre, Banque du Japon | Option : import CSV ou ICS de leurs calendriers publics | — |
+| Dollar et autres séries | Import d'un fichier autorisé seulement | — |
+| ISM et PMI | Données sous licence : aucun accès gratuit automatisé | — |
+| Consensus des analystes | Aucune source gratuite vérifiée ; saisie « estimation personnelle » possible | — |
+
+## Pages de consultation manuelle
+
+- Calendrier BLS : https://www.bls.gov/schedule/news_release/
+- Calendrier BEA : https://www.bea.gov/news/schedule
+- Calendrier et communiqués du FOMC : https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
+- Fourchette cible et opérations de la Fed : https://www.federalreserve.gov/monetarypolicy/openmarket.htm
+- Cotations différées CME, consultation manuelle : https://www.cmegroup.com/trading/about-all-delayed-quotes.html
+- Horaires CME : https://www.cmegroup.com/trading-hours.html
+
+## Données de marché
+
+Aucune interface officielle, durablement gratuite et autorisée de transactions CME ou COMEX en temps réel n'a été identifiée. Aucune n'est donc branchée. Les cotations différées du CME restent une page à consulter soi-même : MACROFLOW n'en extrait rien.
+
+Les trois actifs restent complets avec les données synthétiques, vos fichiers importés et le replay.

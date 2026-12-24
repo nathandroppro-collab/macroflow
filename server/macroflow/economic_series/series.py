@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json, re
 from defusedxml import ElementTree as ET
+from ..timeutil import number
 from ..macro_releases.errors import SourceError, QuotaExceeded
 
 # id, libellé, thème, unité, fréquence, transformation brute, série corrigée des variations saisonnières
@@ -104,9 +105,7 @@ def parse_series_csv(rows) -> tuple[dict, list]:
                 raise ValueError("series_id manquant")
             if not (r.get("unit") or "").strip():
                 raise ValueError("unité manquante : un niveau ne doit pas être pris pour un taux")
-            v = float(str(r["value"]).replace(" ", "").replace(",", "."))
-            if v != v or abs(v) == float("inf"):
-                raise ValueError("valeur non finie")
+            v = number(r["value"], "value")
             th = (r.get("theme") or "import").strip().lower()
             s = out.setdefault("IMP_" + sid, {"label": (r.get("label") or sid).strip()[:120], "theme": th if th in THEMES else "import", "unit": r["unit"].strip()[:40], "source": (r.get("source") or "Import local").strip()[:200], "rows": []})
             s["rows"].append({"period": _period(r["period"]), "value": v})

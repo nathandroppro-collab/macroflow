@@ -157,3 +157,23 @@ def test_prochain_signal_absent_ne_bouge_pas(client):
     a = client.post("/replay", json={"action": "step", "step": "bar"}).json(); J = client.get("/journal").json()
     b = client.post("/replay", json={"action": "step", "step": "signal"}).json()
     assert "Aucun autre signal" in b["message"] and b["now"] == a["now"] and b["equity"] == a["equity"] and client.get("/journal").json() == J
+
+
+def test_messages_d_import_en_francais(client, tmp_path):
+    """Chaque ligne refusée cite le champ, la valeur reçue et le format attendu, sans message technique en anglais."""
+    from macroflow.adapters import files as FL
+    from macroflow.api.app import parse_chain, read_macro_csv
+    H = "event_time_utc,received_at_utc,instrument_id,price,quantity,aggressor_side,trade_id\n"
+    f = tmp_path / "t.csv"
+    f.write_text(H + "17/03/2026 14h30,,MES-DEMO,6900.25,3,BUY,1\n2026-03-17T14:30:00Z,,MES-DEMO,abc,3,BUY,2\n2026-03-17T14:30:00Z,,MES-DEMO,6900.30,3,BUY,3\n2026-03-17T14:30:00Z,,ESM6,6900.25,3,BUY,4\n2026-03-17T14:30:00Z,,MES-DEMO,,3,BUY,5\n,,MES-DEMO,6900.25,3,BUY,6\n2026-03-17T14:30:00Z,,MES-DEMO,\"6 900,25\",3,BUY,7\n", "utf-8")
+    _, r = FL.parse(f, "trades", FL.preview(f)["mapping"], "UTC")
+    M = {e["line"]: e["message"] for e in r["error_lines"]}
+    assert r["valid"] == 1 and list(M) == [2, 3, 4, 5, 6, 7]
+    for n, w in {2: "event_time_utc : date « 17/03/2026 14h30 » illisible, format attendu", 3: "price : « abc » n'est pas un nombre", 4: "hors incrément de 0.25", 5: "« ESM6 » non pris en charge", 6: "price : valeur absente", 7: "event_time_utc : date absente"}.items():
+        assert w in M[n], M[n]
+    g = tmp_path / "g.csv"
+    g.write_text("option_id,kind,strike,expiry,timezone,multiplier,style,open_interest\na,C,abc,2026-03-20T16:00,America/New_York,5,european,1\nb,C,6900,2026-03-20T16:00,Mars/Phobos,5,european,1\n", "utf-8")
+    assert [e["message"] for e in parse_chain(g, "MES", "x", False, True, None)[1]["error_lines"]] == ["strike : « abc » n'est pas un nombre", "fuseau « Mars/Phobos » inconnu, exemple : America/New_York"]
+    m = tmp_path / "m.csv"; m.write_text("event_id;title;scheduled;consensus;consensus_at\nx;CPI;demain;0,3;2026-03-16T12:00\ny;CPI;2026-03-17T08:30;abc;2026-03-16T12:00\n", "utf-8")
+    assert ["scheduled : date « demain » illisible" in e["message"] or "consensus : « abc »" in e["message"] for e in read_macro_csv(m)[2]] == [True, True]
+    assert client.post("/imports", json={"token": "absent.csv", "kind": "trades", "mapping": {}, "timezone": "UTC", "name": "x"}).status_code == 400

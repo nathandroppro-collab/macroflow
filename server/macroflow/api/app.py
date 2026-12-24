@@ -16,7 +16,7 @@ from typing import Literal
 from .. import __version__
 from ..config import schema, validate, ConfigError, effective, digest, default_doc, FAMILIES, with_values
 from ..instruments import SPECS, ROOTS, demo_contract
-from ..timeutil import SEC, MIN, iso, at, parse_iso, to_us, NY, hm
+from ..timeutil import SEC, MIN, iso, at, parse_iso, to_us, NY, hm, zone, number
 from ..storage.db import ModeDB, CommonDB
 from ..engine.factory import VAR
 from ..adapters.scenarios import SCENARIOS
@@ -309,6 +309,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     # --- État -----------------------------------------------------------------------------------
     @app.get("/health")
     def health():
+        """Version, mémoire, processeur consommé, matériel et domaines contactés depuis le démarrage."""
         p = psutil.Process()
         return {"name": "MACROFLOW", "version": __version__, "status": "ok", "uptime_s": round(time.time() - hub.boot), "memory_mb": round(p.memory_info().rss / 1e6), "cpu_s": round(sum(p.cpu_times()[:2]), 3), "python": platform.python_version(), "os": platform.platform(), "cpu": os.cpu_count(),
                 "real_trading": False, "cost_eur": 0, "network_contacted": sorted(hub.fetch.contacted)}
@@ -320,18 +321,22 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/instruments")
     def instruments():
+        """Référentiel des trois contrats : tick, valeurs du tick et du point, échéance fictive."""
         return [{**asdict(SPECS[r]), "tick_usd": SPECS[r].tick_cents / 100, "point_usd": SPECS[r].point_cents / 100, "contract": demo_contract(r).as_dict()} for r in ROOTS]
 
     @app.get("/scenarios")
     def scenarios():
+        """Scénarios fictifs disponibles, avec leur description et les réglages qu'ils étudient."""
         return [{"key": s.key, "title": s.title, "desc": s.desc, "start": s.start, "config": s.config, "learn": s.learn} for s in SCENARIOS.values()]
 
     @app.get("/state")
     def state(mode: Mode = "demo"):
+        """État complet d'un mode : horloge, bot, risque, trois actifs, positions, ordres, propositions."""
         return hub.rt(mode).state()
 
     @app.get("/conditions")
     def conditions(inst: Inst, mode: Mode = "demo"):
+        """Conditions d'entrée de l'actif : valeur, seuil, résultat et date de la dernière transition."""
         rt = hub.rt(mode)
         if inst not in rt.eng.states:
             raise HTTPException(404, "Actif absent de ce jeu de données")
@@ -339,22 +344,26 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/chart")
     def chart(inst: Inst, tf: int = 1, n: int = Query(420, ge=10, le=3000), mode: Mode = "demo"):
+        """Bougies closes et calques du graphique en 1, 5, 15 ou 60 minutes."""
         if tf not in (1, 5, 15, 60):
             raise ValueError("Unité de temps : 1, 5, 15 ou 60 minutes")
         return hub.rt(mode).chart(inst, tf, n)
 
     @app.get("/footprint")
     def footprint(inst: Inst, n: int = Query(14, ge=1, le=60), mode: Mode = "demo"):
+        """Footprint des dernières minutes closes : ventes au bid, achats à l'ask, inconnu, déséquilibres."""
         return hub.rt(mode).footprint(inst, n)
 
     @app.get("/signals")
     def signals(mode: Mode = "demo", limit: int = 300):
+        """Signaux détectés, avec leur statut et leurs conditions."""
         rt = hub.rt(mode)
         with rt.lock:
             return [s.to_dict() | {"trigger_price": SPECS[s.inst].price(s.trigger), "stop_price": SPECS[s.inst].price(s.stop)} for s in rt.eng.signals[-limit:]]
 
     @app.get("/journal")
     def journal(mode: Mode = "demo", since: int = 0, limit: int = Query(600, le=5000), types: str = ""):
+        """Journal du mode, filtrable par type et à partir d'un numéro."""
         rt = hub.rt(mode)
         T = set(filter(None, types.split(",")))
         with rt.lock:
@@ -363,6 +372,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/decisions/{n}")
     def decision(n: int, mode: Mode = "demo"):
+        """Une entrée du journal avec la copie de ses conditions."""
         rt = hub.rt(mode)
         if not 0 <= n < len(rt.eng.journal):
             raise HTTPException(404, "Décision inconnue")
@@ -370,11 +380,13 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/decision-at")
     def decision_at(inst: Inst, t: int, mode: Mode = "demo"):
+        """Dernière décision de l'actif connue à un instant."""
         L = hub.rt(mode).eng.decisions.get(inst, [])
         return next((d for d in reversed(L) if d["t"] <= t), None)
 
     @app.get("/trades")
     def trades(mode: Mode = "demo", all_runs: bool = False):
+        """Trades clos : prix moyen, sorties partielles, frais, résultat net et en R."""
         rt = hub.rt(mode)
         T = hub.dbs[mode].trades() if all_runs else [t.to_dict() | {"run": rt.run} for t in rt.eng.closed]
         com = {t.trade_id: t.comment for t in rt.eng.closed}
@@ -388,16 +400,19 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/positions")
     def positions(mode: Mode = "demo"):
+        """Positions simulées ouvertes, avec leur protection et leurs objectifs restants."""
         return hub.rt(mode).state()["positions"]
 
     @app.get("/orders")
     def orders(mode: Mode = "demo"):
+        """Ordres simulés : statut, prix, quantité restante, exécutions."""
         rt = hub.rt(mode)
         with rt.lock:
             return [o.to_dict() | {"price": None if o.px is None else SPECS[o.inst].price(o.px)} for o in list(rt.eng.broker.orders.values())[-400:]]
 
     @app.get("/equity")
     def equity(mode: Mode = "demo"):
+        """Courbe de capital du mode."""
         rt = hub.rt(mode)
         L = rt.eng.equity_curve
         return L[:: max(1, len(L) // 800)]
@@ -405,20 +420,24 @@ def create_app(var: Path | None = None) -> FastAPI:
     # --- Configuration --------------------------------------------------------------------------
     @app.get("/configs")
     def configs():
+        """Configuration active et versions enregistrées."""
         c = hub.common.config()
         return {"active": c, "list": hub.common.configs()}
 
     @app.get("/configs/schema")
     def cfg_schema():
+        """Registre des paramètres : libellés, aide, formules, bornes. Seule source des seuils de l'interface."""
         return {"params": schema(), "families": FAMILIES, "default": default_doc(), "common": default_doc("Configuration commune", True)}
 
     @app.get("/configs/{i}")
     def cfg_get(i: int):
+        """Une version de configuration et ses valeurs effectives par actif."""
         c = hub.common.config(i)
         return c | {"effective": {r: effective(c["doc"], r) for r in ROOTS}}
 
     @app.post("/configs/validate")
     def cfg_validate(b: ConfigIn):
+        """Contrôle une configuration sans l'enregistrer et montre son effet sur un trade témoin."""
         d = validate(b.doc)
         return {"ok": True, "version": digest(d), "effective": {r: effective(d, r) for r in ROOTS}, "witness": _witness(d)}
 
@@ -437,6 +456,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.post("/configs")
     def cfg_save(b: ConfigIn):
+        """Enregistre une version et, par défaut, l'active au prochain cycle."""
         i = hub.common.config_add(b.doc)
         c = hub.common.config(i)
         if b.activate:
@@ -448,6 +468,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.post("/configs/{i}/activate")
     def cfg_activate(i: int):
+        """Active une version déjà enregistrée."""
         c = hub.common.config(i)
         hub.common.set("active", i)
         for rt in list(hub.rts.values()):
@@ -457,10 +478,12 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/profile")
     def profile_get():
+        """Préférences d'affichage, dont le choix d'inclure le GEX."""
         return hub.common.get("ui", {"include_gex": False, "show_gex_levels": False})
 
     @app.post("/profile")
     def profile_set(b: dict):
+        """Enregistre des préférences d'affichage."""
         p = {**hub.common.get("ui", {}), **{k: v for k, v in b.items() if isinstance(k, str) and len(json.dumps(v)) < 20000}}
         hub.common.set("ui", p)
         return p
@@ -468,6 +491,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     # --- Bot et replay --------------------------------------------------------------------------
     @app.post("/bot/{action}")
     def bot(action: Literal["start", "pause", "resume", "kill", "reconcile", "policy", "confirm", "comment", "incident"], b: BotIn):
+        """Commande du bot simulé : démarrer, pause, reprise, arrêt d'urgence, contrôle, politique, confirmation, commentaire, incident."""
         rt = hub.rt(b.mode)
         kw = {}
         if action == "policy":
@@ -491,6 +515,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.post("/replay")
     def replay(b: ReplayIn):
+        """Chargement et lecture d'une source : lecture, pause, pas à pas, vitesse, déplacement dans le temps."""
         rt = hub.rt(b.mode)
         a = b.action
         if a == "load":
@@ -524,6 +549,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     # --- Analyse --------------------------------------------------------------------------------
     @app.post("/analyses")
     def analyses_post(b: AnalysisIn):
+        """Lance « Analyser maintenant ». Aucun ordre n'est créé, modifié ou annulé."""
         rt = hub.rt(b.mode)
         if b.config_id is not None and hub.common.config(b.config_id)["version"] != rt.eng.version:
             raise ValueError("Cette configuration n'est pas active dans ce mode : activez-la avant d'analyser")
@@ -532,11 +558,13 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/analyses")
     def analyses_list(mode: Mode = "demo", limit: int = Query(100, le=500)):
+        """Historique des analyses archivées, avec leur résultat une fois l'échéance atteinte."""
         L = hub.dbs[mode].analyses(limit)
         return [{**{k: a[k] for k in ("id", "t_ref", "created", "badge", "fictive", "config", "include_gex", "total_ms", "run")}, "rows": [{k: r.get(k) for k in ("inst", "horizon", "status", "scores", "dominant", "undecided", "contradictory", "p0", "band", "end_time", "outcome", "probabilities", "gex_status", "gex_reason")} for r in a["rows"]]} for a in L]
 
     @app.get("/analyses/export")
     def analyses_export(mode: Mode = "demo", fmt: Literal["json", "csv"] = "json"):
+        """Export de l'historique des analyses en JSON ou CSV."""
         L = hub.dbs[mode].analyses(5000)
         if fmt == "json":
             return Response(json.dumps(L, ensure_ascii=False), media_type="application/json", headers={"Content-Disposition": 'attachment; filename="macroflow-analyses.json"'})
@@ -552,6 +580,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/analyses/{i}")
     def analyses_get(i: str, mode: Mode | None = None):
+        """Une analyse : lignes par actif et horizon, fiches des six indicateurs, statut du GEX."""
         r = hub.analysis.get(i)
         if r is None:
             r = next((a for m in ([mode] if mode else MODES) if (a := hub.dbs[m].analysis(i))), None)
@@ -561,10 +590,12 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.post("/analyses/{i}/cancel")
     def analyses_cancel(i: str):
+        """Annule seulement l'analyse en cours."""
         return {"ok": hub.analysis.cancel(i)}
 
     @app.post("/analyses/{i}/gex")
     def analyses_gex(i: str, b: GexIn):
+        """Inclut ou retire le GEX d'une analyse déjà calculée, au même instant de référence."""
         r = hub.analysis.set_gex(i, b.include_gex)
         if r is None:
             raise HTTPException(404, "Analyse trop ancienne : relancez une analyse")
@@ -600,6 +631,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.post("/models/validate")
     def models_validate(b: ModelIn):
+        """Prépare les probabilités : entraînement, calibration et contrôles, hors du bouton rapide."""
         doc = hub.common.config()["doc"]
         if b.source == "synthetic":
             origin = {"fictive": True, "aggressor": "signé", "rights": True, "dataset": "synthetic"}
@@ -616,15 +648,18 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/models")
     def models():
+        """Modèles préparés, avec le motif de chaque refus."""
         return [{k: v for k, v in m.items() if k not in ("coef", "mean", "std", "day_scores")} for m in hub.common.models()]
 
     @app.get("/models/coefficients")
     def model_coef(inst: Inst, horizon: int):
+        """Coefficients du modèle courant d'un actif et d'un horizon."""
         return hub.common.model(inst, horizon) or {}
 
     # --- Laboratoire ----------------------------------------------------------------------------
     @app.post("/backtests")
     def backtests(b: BacktestIn):
+        """Lance une étude du laboratoire dans des processus séparés."""
         doc = hub.common.config(b.config_id)["doc"]
         base = R.spec(source=b.source, sessions=b.sessions, exit_mode=b.exit_mode, roots=b.roots, doc=doc, view=b.view, **{"from": b.date_from, "to": b.date_to})
         if b.plan == "ohlcv":
@@ -644,10 +679,12 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/backtests")
     def bt_list():
+        """Études en cours et archivées."""
         return hub.jobs.list()
 
     @app.get("/backtests/{i}")
     def bt_get(i: str):
+        """Avancement ou résultats d'une étude."""
         j = hub.jobs.get(i)
         if not j:
             raise HTTPException(404, "Tâche inconnue")
@@ -678,6 +715,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     # --- Imports --------------------------------------------------------------------------------
     @app.post("/imports/validate")
     async def imp_validate(file: UploadFile = File(...)):
+        """Reçoit un fichier et renvoie l'aperçu, le type reconnu et l'association proposée des colonnes. Le fichier reste sur le poste."""
         ext = Path(file.filename or "").suffix.lower()
         if ext not in (".csv", ".txt", ".parquet", ".pq", ".ics"):
             raise ValueError("Formats acceptés : CSV, Parquet et ICS")
@@ -706,6 +744,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.post("/imports")
     def imports(b: ImportIn):
+        """Contrôle ligne par ligne puis enregistre le fichier dans un jeu local."""
         p = _upload(b.token)
         miss = [f for f in FL.KINDS[b.kind]["req"] if not b.mapping.get(f)]
         if miss:
@@ -723,22 +762,26 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/datasets")
     def datasets():
+        """Jeux de données importés, avec leur niveau de qualité et leurs capacités par actif."""
         return hub.data.list()
 
     @app.get("/datasets/{d}/plan")
     def ds_plan(d: str):
+        """Séances, échéances choisies et changements d'échéance d'un jeu."""
         p, m = hub.data.plan(d), hub.data.meta(d)
         rp = [w for f in m["files"].get("trades", []) for w in f["report"]["warnings"]]
         return {"agreement": hub.data.check_sides(d), "macro_events": len({x[1] for x in m.get("macro_messages") or []}), "macro_note": m.get("macro_note", ""), "gex": {r: len(c.options) for r, c in hub.data.gex_chains(d).items()}, "corrected": any("corrig" in w or "annul" in w for w in rp), "contracts": {r: {str(k): v for k, v in m.items()} for r, m in p["contracts"].items()}, "block": p["block"], "rolls": p["rolls"], "days": [str(x) for x in p["days"]]}
 
     @app.delete("/datasets/{d}")
     def ds_del(d: str):
+        """Supprime un jeu importé."""
         hub.data.meta(d)
         hub.data.remove(d)
         return {"ok": True}
 
     @app.get("/imports/template/{kind}")
     def template(kind: str):
+        """Modèle CSV à remplir."""
         T = {"transactions": "event_time_utc,received_at_utc,venue,instrument_id,sequence,trade_id,price,quantity,aggressor_side,flags\n2026-03-17T14:30:00.120Z,2026-03-17T14:30:00.140Z,CME,MESM6,1,T1,6900.25,3,BUY,\n",
              "cotations": "event_time_utc,received_at_utc,instrument_id,sequence,best_bid,bid_size,best_ask,ask_size\n2026-03-17T14:30:00.100Z,2026-03-17T14:30:00.120Z,MESM6,1,6900.00,12,6900.25,9\n",
              "bougies": "start_utc,end_utc,instrument_id,timeframe,open,high,low,close,volume,is_final\n2026-03-17T14:30:00Z,2026-03-17T14:31:00Z,MESM6,1,6900.00,6901.25,6899.75,6901.00,640,true\n",
@@ -836,10 +879,12 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/macro/releases")
     def macro_releases():
+        """Publications officielles reçues."""
         return {"news": hub.common.news(), "sync": hub.sync}
 
     @app.get("/macro/series")
     def macro_series(ids: str = "", how: Literal["niveau", "mensuel", "annuel", "variation"] = "niveau"):
+        """Séries économiques reçues ou importées, niveau ou variation, et séries indisponibles."""
         L = hub.common.series_list()
         meta = {k: {"label": v[0], "theme": v[1], "unit": v[2], "freq": v[3], "sa": v[4], "source": "BLS", "link": f"https://data.bls.gov/timeseries/{k}"} for k, v in MS.SERIES.items()}
         meta |= {k: {"label": v[0], "theme": v[1], "unit": "%", "freq": "quotidien", "sa": None, "source": "Trésor US", "link": "https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics"} for k, v in MS.TREASURY.items()}
@@ -858,6 +903,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.post("/macro/sync")
     def macro_sync(auto_min: int | None = None, run: bool = True):
+        """Synchronise les sources gratuites et règle le rafraîchissement automatique."""
         if auto_min is not None:
             hub.sync["auto_min"] = max(0, min(1440, auto_min))
             hub.common.set("macro_auto", hub.sync["auto_min"])
@@ -867,16 +913,19 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/macro/sync")
     def macro_sync_state():
+        """État de la dernière synchronisation."""
         return hub.sync
 
     @app.post("/macro/sources/{sid}/reset")
     def macro_reset(sid: str):
+        """Réactive une source arrêtée après vérification de ses conditions."""
         MS.BY_ID[sid]
         hub.fetch.reset(sid)
         return {"ok": True}
 
     @app.get("/macro/events/{eid}/reaction")
     def macro_reaction(eid: str, mode: Mode = "demo", anchor: Literal["official", "received"] = "official"):
+        """Réaction des trois actifs autour d'une annonce, depuis l'heure officielle ou la réception."""
         rt = hub.rt(mode)
         with rt.lock:
             e = rt.eng.macro.events.get(eid)
@@ -922,6 +971,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     # --- Sources et latence ---------------------------------------------------------------------
     @app.get("/feeds/status")
     def feeds():
+        """Provenance, fraîcheur, droits et quotas de chaque flux."""
         rows = []
         for m, rt in list(hub.rts.items()):
             for i, st in rt.eng.states.items():
@@ -933,6 +983,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/latency")
     def latency():
+        """Mesures de latence locales sur 60 secondes et 15 minutes, par actif."""
         d = hub.meter.drift_ms()
         return {"w60": hub.meter.view(60), "w900": hub.meter.view(900), "display": hub.display, "clock": {"drift_ms": d, "stable": abs(d) < 1000}, "hardware": {"cpu": os.cpu_count(), "machine": platform.machine(), "system": platform.system(), "python": platform.python_version()}, "version": __version__,
                 "macro": [{"id": x["id"], "name": x["name"], "http_ms": x["http_ms"], "last_ok": x["last_ok"]} for x in hub.fetch.status()], "note": "Durées locales mesurées sur données fictives ou fichiers locaux. Elles ne disent rien de la vitesse d'un marché réel."}
@@ -951,6 +1002,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.post("/feeds/reconnect")
     def feed_reconnect(mode: Mode = "paper"):
+        """Reprend la lecture d'un fichier continu au dernier point de contrôle."""
         rt = hub.rt(mode)
         with rt.lock:
             if rt.tail is None:
@@ -965,6 +1017,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     # --- GEX ------------------------------------------------------------------------------------
     @app.get("/gex")
     def gex(inst: Inst, mode: Mode = "demo"):
+        """Exposition gamma de l'actif : par strike, par échéance, murs, Gamma Flip, âge des entrées."""
         rt = hub.rt(mode)
         if inst not in rt.eng.states:
             raise HTTPException(404, "Actif absent de ce jeu de données")
@@ -975,6 +1028,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.post("/gex/demo")
     def gex_demo(mode: Mode = "demo"):
+        """Charge une chaîne d'options fictive pour les trois actifs."""
         rt = hub.rt(mode)
         if not rt.fictive:
             raise ValueError("Une chaîne fictive ne s'attache qu'à des données fictives")
@@ -985,6 +1039,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.delete("/gex")
     def gex_clear(mode: Mode = "demo", inst: Inst | None = None):
+        """Retire les chaînes chargées."""
         c = hub.analysis.chains.get(mode, {})
         c.pop(inst, None) if inst else c.clear()
         return {"ok": True}
@@ -1002,6 +1057,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.post("/gex/import")
     def gex_import(token: str, inst: Inst, mode: Mode = "replay", source: str = "Import local", matched: bool = False, fictive: bool = False, oi_universe: float | None = None, delayed: bool = False, dataset: str | None = None):
+        """Importe une chaîne d'options, avec diagnostic ligne par ligne."""
         ch, rep = parse_chain(_upload(token), inst, source, matched, fictive, oi_universe, delayed)
         if ch.options:
             hub.analysis.chains.setdefault(mode, {})[inst] = ch
@@ -1012,6 +1068,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     # --- Exports --------------------------------------------------------------------------------
     @app.get("/exports/{kind}")
     def exports(kind: Literal["journal", "trades", "config", "decisions"], mode: Mode = "demo", fmt: Literal["json", "csv"] = "json"):
+        """Export du journal, des trades, des décisions ou de la configuration."""
         rt = hub.rt(mode)
         head = {"application": "MACROFLOW", "version": __version__, "mode": mode, "donnees_fictives": rt.fictive, "source": rt.badge()["text"], "run": rt.run, "configuration": rt.eng.version, "exporte_le": datetime.now().astimezone().isoformat(timespec="seconds")}
         with rt.lock:
@@ -1162,6 +1219,7 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.get("/channels")
     def channels():
+        """Canaux WebSocket disponibles."""
         return {"/stream": {"parametres": {"mode": list(MODES), "channels": list(CHANNELS)}, "messages": {"snapshot": "état complet", "market": "prix, indicateurs, horloge", "macro": "calendrier et alertes", "risk": "bot, positions, ordres, limites", "health": "préparation et incidents", "pong": "échange d'horloge"}}, "/stream/analysis": {"parametres": {"id": "identifiant d'analyse"}}}
 
     if DIST.exists():
@@ -1176,14 +1234,13 @@ def create_app(var: Path | None = None) -> FastAPI:
 
 def read_macro_csv(p: Path):
     """(événements pour le calendrier public, messages datés pour un jeu historique, erreurs, note)."""
-    from zoneinfo import ZoneInfo
     _, rows = FL.read_rows(p)
     ev, msgs, err, late, guess = [], [], [], 0, 0
-    f = lambda x: float(str(x).replace(",", ".")) if x not in (None, "") else None
     for n, r in enumerate(rows, 2):
         try:
-            z = ZoneInfo(r.get("timezone") or "America/New_York")
-            g = lambda k: parse_iso(str(r[k]), z) if r.get(k) not in (None, "") else None
+            z = zone(r.get("timezone") or "America/New_York")
+            f = lambda k: number(r[k], k) if r.get(k) not in (None, "") else None
+            g = lambda k: parse_iso(str(r[k]), z, k) if r.get(k) not in (None, "") else None
             eid, title = str(r["event_id"]).strip()[:120], str(r["title"]).strip()[:200]
             if not eid or not title:
                 raise ValueError("event_id et title obligatoires")
@@ -1197,11 +1254,11 @@ def read_macro_csv(p: Path):
             ins = [x for x in (r.get("instruments") or "").upper().split("|") if x] or list(ROOTS)
             if set(ins) - set(ROOTS):
                 raise ValueError("instruments : MES, MNQ ou MGC séparés par |")
-            c, ca, v = f(r.get("consensus")), g("consensus_at"), f(r.get("value"))
+            c, ca, v = f("consensus"), g("consensus_at"), f("value")
             if c is not None and ca is None:
                 raise ValueError("consensus_at obligatoire : une prévision sans date ne prouve rien")
             lab = (r.get("label") or "estimation personnelle").strip()
-            base = {"family": fam, "title": title, "kind": k, "unit": r.get("unit") or "", "period": r.get("period") or "", "transform": r.get("transform") or "", "scheduled": t, "source": r.get("source") or "Import local", "country": (r.get("country") or "US").strip()[:20], "instruments": ins, "prev_initial": f(r.get("previous"))}
+            base = {"family": fam, "title": title, "kind": k, "unit": r.get("unit") or "", "period": r.get("period") or "", "transform": r.get("transform") or "", "scheduled": t, "source": r.get("source") or "Import local", "country": (r.get("country") or "US").strip()[:20], "instruments": ins, "prev_initial": f("previous")}
             conf = g("conference_end")
             if (r.get("conference") or "").strip().lower() in ("1", "oui", "true") or conf:
                 base["conference"] = True
@@ -1216,7 +1273,7 @@ def read_macro_csv(p: Path):
                 msgs.append([ca, eid, "consensus", {"value": c, "label": lab}])
             rc, of = g("received_at"), g("official_at")
             if v is not None and rc is not None:
-                msgs.append([rc, eid, "release", {"value": v, "prev_revised": f(r.get("previous_revised")), "official_at": of}])
+                msgs.append([rc, eid, "release", {"value": v, "prev_revised": f("previous_revised"), "official_at": of}])
             else:
                 late += 1
             if conf:
@@ -1229,15 +1286,14 @@ def read_macro_csv(p: Path):
 
 def parse_chain(p: Path, inst, source, matched, fictive, universe, delayed=False):
     """Import d'une chaîne d'options, diagnostic ligne par ligne."""
-    from zoneinfo import ZoneInfo
     _, rows = FL.read_rows(p)
     now = int(time.time() * SEC)
     opts, err, src, und, uat = [], [], "", None, None
     for n, r in enumerate(rows, 2):
         try:
-            z = ZoneInfo((r.get("timezone") or "America/New_York"))
-            f = lambda k: float(str(r[k]).replace(",", ".")) if r.get(k) not in (None, "") else None
-            t = lambda k: (parse_iso(str(r[k]), z) if r.get(k) not in (None, "") else None)
+            z = zone(r.get("timezone") or "America/New_York")
+            f = lambda k: number(r[k], k) if r.get(k) not in (None, "") else None
+            t = lambda k: (parse_iso(str(r[k]), z, k) if r.get(k) not in (None, "") else None)
             k = str(r["kind"]).upper()[:1]
             if k not in "CP":
                 raise ValueError("kind : C ou P attendu")

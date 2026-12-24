@@ -75,6 +75,19 @@ def test_12_doublon_panne_partielle_arret_urgence():
     assert not e.trades and tr.exit_qty == tr.entry_qty and sum(1 for o in e.broker.orders.values() if o.role == "exit") == 1
 
 
+def test_12_rejet_d_un_ordre_invalide():
+    """Un ordre invalide est rejeté avec son motif, n'atteint jamais le carnet et libère le risque réservé."""
+    e = engine(("MES",)); b = e.broker
+    kw = dict(inst="MES", role="entry", side=1, typ="stop", t_submit=0, t_active=0)
+    for i, (d, why) in enumerate([(dict(qty=0, px=100), "quantité"), (dict(qty=1.5, px=100), "quantité"), (dict(qty=1, px=None), "prix"), (dict(qty=1, px=100.5), "prix"), (dict(qty=1, px=100, typ="iceberg"), "type"), (dict(qty=1, px=100, side=0), "sens")]):
+        o = b.submit(**{**kw, "order_id": f"X{i}", **d})
+        assert o.status == "rejeté" and why in o.reason and not o.live and o not in b.work["MES"]
+    assert b.submit(**{**kw, "order_id": "X0", "qty": 5, "px": 100}).status == "rejeté"                 # même identifiant : même réponse
+    s = Signal("S", "MES", "A", 1, 0, 0, 100.0, 2, "vah", 0, -10, -10, 10, None, [], qty=1, unit_cents=1450)
+    e._place(s, 0, 4000)
+    assert s.status == "refusé" and "rejeté" in s.reason and not e.intents and not e.risk.s.reservations and not e.active
+
+
 def test_13_groupe_indices_et_limite_journaliere():
     e = engine()
     a, b, g = signal(e, "MES"), signal(e, "MNQ", dist=60), signal(e, "MGC", dist=14)
