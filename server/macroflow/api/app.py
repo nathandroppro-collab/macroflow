@@ -785,6 +785,10 @@ def create_app(var: Path | None = None) -> FastAPI:
             return {"token": tok, "kind": "ics", "count": len(ev), "sample": ev[:12]}
         if ext == ".zip":
             return {"token": tok, "kind": "fed", "name": file.filename}
+        from ..economic_series.series import FLAT
+        with (hub.uploads / tok).open("rb") as f:
+            if f.read(len(FLAT)) == FLAT:
+                return {"token": tok, "kind": "bea_flat", "name": file.filename}
         return {"token": tok, "name": file.filename, **await asyncio.to_thread(FL.preview, hub.uploads / tok)}
 
     def _upload(tok):
@@ -913,16 +917,18 @@ def create_app(var: Path | None = None) -> FastAPI:
 
     @app.post("/macro/import-series")
     def macro_import_series(token: str, lines: str = "", theme: str = "import"):
-        """Série au modèle CSV, tableau CSV du BEA ou ZIP de la Réserve fédérale : aperçu des lignes d'abord, import des lignes choisies ensuite."""
-        from ..economic_series.series import parse_series_csv, parse_bea, parse_fed, THEMES
+        """Série au modèle CSV, tableau ou fichier complet du BEA, ZIP de la Réserve fédérale : aperçu d'abord, import des lignes choisies ensuite."""
+        from ..economic_series.series import parse_series_csv, parse_bea, parse_bea_flat, parse_fed, FLAT, THEMES
         p = _upload(token)
         want = {int(x) for x in lines.split(",") if x.strip().isdigit()}
         show = lambda t, kind: {"ok": True, "kind": kind, "title": t["title"], "unit": t["unit"], "lines": [{"line": x["line"], "label": x["label"], "unit": x.get("unit"), "theme": x.get("theme"), "n": len(x["rows"]), "last": x["rows"][-1]} for x in t["lines"]]}
-        if p.suffix == ".zip":
-            t = parse_fed(p)
+        with p.open("rb") as f:
+            flat = f.read(len(FLAT)) == FLAT
+        if p.suffix == ".zip" or flat:
+            t, kind, src = (parse_bea_flat(p), "bea_flat", "BEA") if flat else (parse_fed(p), "fed", "Réserve fédérale")
             if not want:
-                return show(t, "fed")
-            return {"ok": True, "kind": "fed", "errors": [], "imported": {x["id"]: hub.common.series_import(x["id"], {**x, "source": "Réserve fédérale, " + t["title"][:60]}) for x in t["lines"] if x["line"] in want}}
+                return show(t, kind)
+            return {"ok": True, "kind": kind, "errors": [], "imported": {x["id"]: hub.common.series_import(x["id"], {**x, "source": f"{src}, {t['title'][:60]}"}) for x in t["lines"] if x["line"] in want}}
         cols, rows = FL.read_rows(p)
         if "series_id" in cols:
             S, err = parse_series_csv(rows)
@@ -932,7 +938,9 @@ def create_app(var: Path | None = None) -> FastAPI:
             return show(t, "bea")
         import hashlib
         h = hashlib.sha256(t["title"].encode()).hexdigest()[:6]
-        done = {f"BEA_{h}_{x['line']}": hub.common.series_import(f"BEA_{h}_{x['line']}", {"label": f"{x['label']} ({t['title'][:60]})", "theme": theme if theme in THEMES else "import", "unit": t["unit"], "source": "BEA, fichier importé", "rows": x["rows"]}) for x in t["lines"] if x["line"] in want}
+        free = lambda x: (f"BEA_{h}_{x['line']}", {"label": f"{x['label']} ({t['title'][:60]})", "theme": theme if theme in THEMES else "import", "unit": t["unit"]})
+        pick = [((x["id"], x) if "id" in x else free(x), x["rows"]) for x in t["lines"] if x["line"] in want]
+        done = {sid: hub.common.series_import(sid, {**d, "source": "BEA, tableau importé", "rows": rows}) for (sid, d), rows in pick}
         return {"ok": bool(done), "kind": "bea", "imported": done, "errors": []}
 
     @app.get("/macro/releases")
@@ -943,7 +951,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     @app.get("/macro/series")
     def macro_series(ids: str = "", how: Literal["niveau", "mensuel", "annuel", "variation"] = "niveau"):
         """Séries économiques reçues ou importées, niveau ou variation, et séries indisponibles."""
-        from ..economic_series.series import FED
+        from ..economic_series.series import FED, BEA, applicable
         L = hub.common.series_list()
         meta = {k: {"label": v[0], "theme": v[1], "unit": v[2], "freq": v[3], "sa": v[4], "source": "BLS", "link": f"https://data.bls.gov/timeseries/{k}"} for k, v in MS.SERIES.items()}
         meta |= {k: {"label": v[0], "theme": v[1], "unit": "%", "freq": "quotidien", "sa": None, "source": "Trésor US", "link": "https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics"} for k, v in MS.TREASURY.items()}
@@ -951,18 +959,22 @@ def create_app(var: Path | None = None) -> FastAPI:
         for k, (_, _, _, freq, sa, page) in FED.items():
             if "FED_" + k in meta:
                 meta["FED_" + k] |= {"freq": freq, "sa": sa, "link": f"https://www.federalreserve.gov/releases/{page}/"}
+        for k, v in BEA.items():
+            if "BEA_" + k in meta:
+                meta["BEA_" + k] |= {"freq": v[3], "sa": True, "link": "https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles"}
         have = {x["id"] for x in L}
         stale = {k: x["stale"] for k, x in zip([y["id"] for y in hub.fetch.status()], hub.fetch.status())}
         old = {"BLS": stale["bls_api"], "Trésor US": stale["ust_nominal"]}
-        out = {}
+        out, applied = {}, {}
         for i in filter(None, ids.split(",")):
             if i in ("SPREAD_10_2", "BREAKEVEN_10"):
                 out[i] = MS.curve_metrics(hub.common)["spread_10_2_bp" if i == "SPREAD_10_2" else "breakeven_10"]
             else:
                 rows = hub.common.series_get(i)
-                out[i] = MS.transform(rows, how) if rows and all(len(r["period"]) == 7 for r in rows) else rows
-        return {"available": [{**x, **meta.get(x["id"], {"theme": "import", "unit": "", "freq": "", "sa": None}), "stale": old.get(x["source"], False), "monthly": len(x["last"]) == 7} for x in L], "derived": [{"id": "SPREAD_10_2", "label": "Écart 10 ans moins 2 ans", "unit": "points de base", "theme": "taux nominaux"}, {"id": "BREAKEVEN_10", "label": "Compensation d'inflation 10 ans (approchée)", "unit": "%", "theme": "taux réels"}],
-                "expected": [{"id": k, **v} for k, v in meta.items() if k not in {x["id"] for x in L}], "unavailable": [dict(zip(("label", "theme", "how", "link"), u)) for u in MS.UNAVAILABLE if u[4] not in have], "data": out}
+                h, pts = applicable(rows, (meta.get(i) or {}).get("unit") or "", how)
+                out[i], applied[i] = MS.transform(rows, h, pts), {"how": h, "points": pts}
+        return {"available": [{**x, **meta.get(x["id"], {"theme": "import", "unit": "", "freq": "", "sa": None}), "stale": old.get(x["source"], False)} for x in L], "derived": [{"id": "SPREAD_10_2", "label": "Écart 10 ans moins 2 ans", "unit": "points de base", "theme": "taux nominaux"}, {"id": "BREAKEVEN_10", "label": "Compensation d'inflation 10 ans (approchée)", "unit": "%", "theme": "taux réels"}],
+                "expected": [{"id": k, **v} for k, v in meta.items() if k not in {x["id"] for x in L}], "unavailable": [dict(zip(("label", "theme", "how", "link"), u)) for u in MS.UNAVAILABLE if u[4] not in have], "data": out, "applied": applied}
 
     @app.post("/macro/sync")
     def macro_sync(auto_min: int | None = None, run: bool = True):

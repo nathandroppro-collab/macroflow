@@ -23,7 +23,7 @@ FED_CHECK = dict(verified="2026-12-23", check="Page de la Réserve fédérale re
 UST_CHECK = dict(verified="2026-12-23", check="Documentation du flux XML du Trésor relue : adresse et paramètres conformes.")
 
 # (libellé, thème, moyen gratuit, lien, série qui la rend disponible une fois importée)
-UNAVAILABLE = [("PCE et Core PCE", "inflation", "Import des tableaux gratuits du BEA", "https://www.bea.gov/data/personal-consumption-expenditures-price-index", None), ("PIB réel annualisé", "activité", "Import des tableaux gratuits du BEA", "https://www.bea.gov/data/gdp/gross-domestic-product", None),
+UNAVAILABLE = [("PCE et Core PCE", "inflation", "Import gratuit : fichier mensuel complet du BEA, ou son tableau 2.8.4 en CSV", "https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles", "BEA_DPCERG"), ("PIB réel annualisé", "activité", "Import gratuit : fichier trimestriel complet du BEA, ou son tableau 1.1.1 en CSV", "https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles", "BEA_A191RL"),
                ("Production industrielle", "activité", "Téléchargez le fichier XML de la page G.17, puis importez-le ici", "https://www.federalreserve.gov/releases/g17/", "FED_IP.B50001.S"), ("Ventes au détail", "activité", "Import d'un fichier autorisé", "https://www.census.gov/retail/index.html", None),
                ("ISM et PMI", "activité", "Données sous licence : aucun accès gratuit automatisé", "", None), ("Demandes d'allocations chômage", "emploi", "Import d'un fichier autorisé", "https://www.dol.gov/ui/data.pdf", None),
                ("Taux effectif des Fed Funds", "Fed", "Téléchargez le fichier XML de la page H.15, puis importez-le ici", "https://www.federalreserve.gov/releases/h15/", "FED_RIFSPFF_N.B"), ("Fourchette cible des Fed Funds", "Fed", "Aucun flux chiffré sans clé retenu : consultation par le lien ou import", "https://www.federalreserve.gov/monetarypolicy/openmarket.htm", None),
@@ -229,7 +229,7 @@ def sync(fetcher: Fetcher, store, years=6, only=None) -> list[dict]:
     def bls():
         """Une seule requête pour toutes les séries (25 séries et 10 ans admis par requête) : le quota quotidien est épargné."""
         y = datetime.now(NY).year
-        raw, _ = fetcher.get("bls_api", "series", body={"seriesid": list(SERIES), "startyear": str(y - years + 1), "endyear": str(y)})
+        raw, _ = fetcher.get("bls_api", "series", body={"seriesid": list(SERIES), "startyear": str(y - years), "endyear": str(y)})          # une année de plus : la variation annuelle couvre toute la période
         try:
             d = decode_bls(raw)
         except QuotaExceeded as e:

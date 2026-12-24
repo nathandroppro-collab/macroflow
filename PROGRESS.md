@@ -22,7 +22,7 @@ Dernière mise à jour : 24 décembre 2026. Pour reprendre, dites « Continue MA
 | 04 B | BLS, API réelle | ✅ | neuf séries, 633 valeurs reçues le 24/12/2026 en une requête ; `test_bls_en_une_requete` |
 | 04 B | Réserve fédérale, fichiers XML H.15, G.17, H.10 | ✅ | trois vrais fichiers importés le 24/12/2026 ; `test_fichier_xml_de_la_reserve_federale` |
 | 04 B | BLS, RSS et calendrier ICS réels | 🔶 | refusés par le BLS sans contact (HTTP 403) ; contact facultatif prévu, import manuel disponible |
-| 04 B | BEA, vrai fichier téléchargé | 🟦 | import testé sur un tableau construit au même format |
+| 04 B | BEA : fichiers complets et tableaux interactifs, PCE et PIB | ✅ | quatre vrais fichiers importés le 24/12/2026 ; `test_vrais_tableaux_du_bea`, `test_fichiers_complets_du_bea` |
 | 05 | Six indicateurs, ancrages, composite, HVN et LVN, divergences | ✅ | tests 1 à 6 ; `test_ancrages_evenement_et_pivot` |
 | 05 | Épuisement du Footprint, facultatif, sans effet sur le score | ✅ | `test_epuisement_du_footprint` |
 | 05 A | « Analyser maintenant », scores, fiches, délais, compteur, horizons réglables, archives, exports | ✅ | tests 28 à 34 ; `test_horizons_reglables_dans_l_atelier` |

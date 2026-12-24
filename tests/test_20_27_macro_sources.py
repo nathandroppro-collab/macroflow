@@ -224,7 +224,7 @@ def test_27_audit_dependances_domaines_couts():
     src = [p for d in ("server", "web/src", "scripts", "config") for p in (ROOT / d).rglob("*") if p.suffix in (".py", ".ts", ".tsx", ".json", ".ps1", ".css", ".mjs")] + [ROOT / "web/index.html", ROOT / "web/package.json", ROOT / "requirements.txt"]
     txt = {p: p.read_text("utf-8", "replace") for p in src}
     hosts = {h for t in txt.values() for h in re.findall(r"https?://([a-z0-9.\-]+)", t)}
-    info = {"www.bea.gov", "data.bls.gov", "www.census.gov", "www.dol.gov", "www.cmegroup.com", "www.w3.org", "schemas.microsoft.com", "127.0.0.1", "www.python.org", "nodejs.org", "pypi.org"}      # liens de consultation, espaces de noms XML et index des paquets libres
+    info = {"www.bea.gov", "apps.bea.gov", "data.bls.gov", "www.census.gov", "www.dol.gov", "www.cmegroup.com", "www.w3.org", "schemas.microsoft.com", "127.0.0.1", "www.python.org", "nodejs.org", "pypi.org"}      # liens de consultation, espaces de noms XML et index des paquets libres
     assert hosts <= MS.ALLOWED | info, hosts - MS.ALLOWED - info
     paid = re.compile(r"\b(stripe|paypal|databento|polygon\.io|ibkr|ib_insync|tradovate|rithmic|openai|anthropic|alpaca|quandl|sentry|segment\.io)\b", re.I)
     assert not [(str(p), paid.search(t).group()) for p, t in txt.items() if paid.search(t)]

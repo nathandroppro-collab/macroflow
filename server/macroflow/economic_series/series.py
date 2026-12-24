@@ -50,7 +50,18 @@ def decode_treasury(raw: bytes) -> list[dict]:
     return sorted(out, key=lambda r: r["date"])
 
 
-def transform(rows: list[dict], how: str) -> list[dict]:
+def applicable(rows: list[dict], unit: str, how: str) -> tuple[str, bool]:
+    """(transformation réellement appliquée, résultat en points). Un taux varie en points ; un trimestre n'a pas de variation mensuelle."""
+    P = [r["period"] for r in rows[-2:]]
+    k = [int(p[:4]) * 12 + int(p[5:7]) for p in P if len(p) == 7]
+    step = k[1] - k[0] if len(k) == 2 else 0
+    rate = unit.startswith("%")
+    if how == "niveau" or step not in (1, 3) or step == 3 and (rate or how != "annuel"):
+        return "niveau", False
+    return how, rate and how in ("mensuel", "annuel")
+
+
+def transform(rows: list[dict], how: str, points: bool = False) -> list[dict]:
     """Un indice de niveau n'est jamais présenté comme un taux : la variation est calculée et nommée."""
     ix = {r["period"]: r["value"] for r in rows}
 
@@ -65,7 +76,7 @@ def transform(rows: list[dict], how: str) -> list[dict]:
     for r in rows:
         p = ix.get(back(r["period"], n))
         if p:
-            out.append({"period": r["period"], "value": round(r["value"] - p, 4) if how == "variation" else round(100 * (r["value"] / p - 1), 3)})
+            out.append({"period": r["period"], "value": round(r["value"] - p, 4) if how == "variation" or points else round(100 * (r["value"] / p - 1), 3)})
     return out
 
 
@@ -114,18 +125,38 @@ def parse_series_csv(rows) -> tuple[dict, list]:
     return out, err
 
 
+# Séries du BEA reconnues dans leurs fichiers complets et dans leurs tableaux interactifs : (libellé, thème, unité, rythme).
+BEA = {"DPCERG": ("PCE, indice des prix CVS", "inflation", "indice 2017=100", "mensuel"), "DPCCRG": ("PCE sous-jacent, indice des prix CVS", "inflation", "indice 2017=100", "mensuel"),
+       "A191RL": ("PIB réel, variation trimestrielle annualisée", "activité", "% en rythme annuel", "trimestriel"), "DPCERL": ("Consommation réelle, variation trimestrielle annualisée", "activité", "% en rythme annuel", "trimestriel"),
+       "DPCERC": ("Consommation des ménages, valeur CVS", "activité", "millions USD, rythme annuel", "mensuel"), "A191RX": ("PIB réel, niveau CVS", "activité", "millions USD chaînés 2017, rythme annuel", "trimestriel")}
+# Mêmes séries dans les tableaux interactifs, reconnues par le numéro du tableau, le libellé officiel et l'unité.
+BEA_TABLES = {("2.8.4", "Personal consumption expenditures (PCE)", "indice 2017=100"): "DPCERG", ("2.8.4", "PCE excluding food and energy", "indice 2017=100"): "DPCCRG",
+              ("1.1.1", "Gross domestic product", "%"): "A191RL", ("1.1.1", "Personal consumption expenditures", "%"): "DPCERL"}
+
+
+def _bea_unit(s: str) -> tuple[str, str]:
+    """« [Index numbers, 2017=100; seasonally adjusted] » -> (unité, précision)."""
+    m = re.search(r"\[([^\]]+)\](.*)", s)
+    if not m:
+        return "", ""
+    raw, _, tail = m[1].partition(";")
+    raw, tail = raw.strip(), (tail + m[2]).lower()
+    u = "%" if raw == "Percent" else raw.replace("Index numbers, ", "indice ").replace("Billions of chained (", "milliards USD chaînés (").replace(") dollars", ")").replace("Billions of dollars", "milliards USD").replace("Millions of dollars", "millions USD")
+    return u, "rythme annuel, CVS" if "annual rates" in tail else "CVS" if "seasonally adjusted" in tail and "not seasonally" not in tail else ""
+
+
 def parse_bea(text: str) -> dict:
-    """Tableau CSV téléchargé depuis les tables interactives du BEA : titre, unité, colonnes de périodes, une ligne par agrégat."""
+    """Tableau CSV des pages interactives du BEA : titre, unité, colonnes de périodes, une ligne par agrégat. Vérifié sur les tableaux 1.1.1 et 2.8.4 réels."""
     import csv, io
     L = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
     h = next((i for i, r in enumerate(L) if r and r[0].strip().lower() == "line"), None)
     if h is None:
         raise ValueError("tableau BEA non reconnu : ligne d'en-tête « Line » absente")
     title = next((r[0].strip() for r in L[:h] if r and r[0].strip()), "Tableau BEA")
-    unit = next((m[1] for r in L[:h] for m in [re.search(r"\[([^\]]+)\]", ",".join(r))] if m), "unité du tableau")
+    unit, note = next((x for r in L[:h] for x in [_bea_unit(",".join(r))] if x[0]), ("unité du tableau", ""))
     head, sub = L[h][2:], []
     body = h + 1
-    if body < len(L) and L[body] and not L[body][0].strip() and any(c.strip().upper()[:3] in MONTHS or re.fullmatch(r"Q[1-4]", c.strip().upper()) for c in L[body][2:]):
+    if body < len(L) and L[body] and L[body][0].strip().lower() in ("", "line") and any(c.strip().upper()[:3] in MONTHS or re.fullmatch(r"Q[1-4]", c.strip().upper()) for c in L[body][2:]):
         sub, body = L[body][2:], body + 1
     per = []
     for i, y in enumerate(head):
@@ -134,7 +165,10 @@ def parse_bea(text: str) -> dict:
             per.append(_period(f"{y}M{MONTHS[s[:3]]}" if s[:3] in MONTHS else f"{y}{s}" if s else y if not re.fullmatch(r"\d{4}", y) else f"{y}-12"))
         except ValueError:
             per.append(None)
-    out = []
+    known = [p for p in per if p]
+    if not known or len(set(known)) != len(known):                # mieux vaut refuser que mal dater
+        raise ValueError("périodes du tableau non reconnues : en-tête des mois ou des trimestres illisible")
+    out, tab = [], (re.match(r"Table (\d+(?:\.\d+)+)", title) or [None, ""])[1]
     for r in L[body:]:
         if len(r) < 3 or not r[0].strip().isdigit():
             continue
@@ -146,10 +180,42 @@ def parse_bea(text: str) -> dict:
             except ValueError:
                 pass                                          # « --- » : valeur non publiée, jamais remplacée
         if vals:
-            out.append({"line": int(r[0]), "label": re.sub(r"\s+", " ", r[1]).strip(), "rows": vals})
+            lab = re.sub(r"(?<=[A-Za-z)])\d{1,2}$", "", re.sub(r"\s+", " ", r[1]).strip())      # appel de note collé au libellé
+            c = BEA_TABLES.get((tab, lab, unit))
+            out.append({"line": int(r[0]), "label": lab, "rows": vals, **({"id": "BEA_" + c, "label": BEA[c][0], "theme": BEA[c][1], "unit": BEA[c][2]} if c else {})})
     if not out:
         raise ValueError("aucune valeur lisible dans ce tableau")
-    return {"title": title, "unit": unit, "lines": out}
+    return {"title": title, "unit": f"{unit} ({note})" if note else unit, "lines": out}
+
+
+FLAT = b"%SeriesCode,Period,Value"
+
+
+def parse_bea_flat(path, years: int = 10) -> dict:
+    """Fichiers complets du BEA (« Flat Files », NipaDataM.txt et NipaDataQ.txt) : seules les séries connues sont retenues."""
+    b = open(path, "rb").read(200 << 20)
+    if not b.startswith(FLAT):
+        raise ValueError("fichier du BEA non reconnu : attendu NipaDataM.txt ou NipaDataQ.txt")
+    m = re.search(rb",\d{4}([MQ])\d{1,2},", b[:4000])
+    file = {b"M": "mensuel", b"Q": "trimestriel"}.get(m[1] if m else b"")
+    if file is None:
+        raise ValueError("fichier annuel du BEA : choisissez le fichier mensuel (PCE) ou trimestriel (PIB)")
+    R: dict = {}
+    for c, p, v in re.findall(rb'^(' + b"|".join(k.encode() for k in BEA) + rb'),(\d{4}[MQ]\d{1,2}),"?(-?[\d,]+(?:\.\d+)?)"?\r?$', b, re.M):
+        R.setdefault(c.decode(), []).append({"period": _period(p.decode()), "value": float(v.replace(b",", b""))})
+    out = []
+    for c, (lab, theme, unit, freq) in BEA.items():
+        rows = sorted(R.get(c, []), key=lambda r: r["period"])
+        if not rows or freq != file:                              # une moyenne trimestrielle ne remplace jamais une valeur mensuelle
+            continue
+        base = [r["value"] for r in rows if r["period"].startswith("2017")]
+        if "2017=100" in unit and (len(base) != 12 or abs(sum(base) / 12 - 100) > .05):
+            continue                                              # base changée par le BEA : ne jamais raccorder deux bases
+        first = int(rows[-1]["period"][:4]) - years
+        out.append({"id": "BEA_" + c, "label": lab, "theme": theme, "unit": unit, "rows": [r for r in rows if int(r["period"][:4]) > first]})
+    if not out:
+        raise ValueError("aucune série connue de MACROFLOW dans ce fichier")
+    return {"title": "BEA, fichier complet des comptes nationaux", "unit": "données mensuelles, dix dernières années" if file == "mensuel" else "données trimestrielles, dix dernières années", "lines": [{"line": n, **x} for n, x in enumerate(out, 1)]}
 
 
 # Fichiers XML (ZIP) que la Réserve fédérale propose en téléchargement manuel sur les pages H.15, G.17 et H.10.

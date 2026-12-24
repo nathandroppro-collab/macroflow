@@ -45,6 +45,8 @@
 | « agresseur … inconnu » | Code propre au fournisseur, par exemple A ou B | Vérifiez son sens dans la documentation du fournisseur, puis traduisez-le en BUY, SELL ou UNKNOWN |
 | « Fichier expiré » | Aperçu trop ancien | Sélectionnez de nouveau le fichier |
 | « fichier ZIP non reconnu » | Ce n'est pas un fichier XML des pages H.15, G.17 ou H.10 | Reprenez le lien « XML » de la page de la Réserve fédérale, sans décompresser le fichier |
+| « périodes du tableau non reconnues » | Tableau du BEA dont l'en-tête des mois ou des trimestres a changé | Rien n'est importé plutôt que mal daté. Utilisez le fichier complet du BEA |
+| « fichier annuel du BEA » | Fichier `NipaDataA.txt` | Prenez le fichier mensuel (PCE) ou trimestriel (PIB) |
 | « Jeu de bougies seules » | Niveau C | La stratégie stricte est désactivée. Choisissez la variante OHLCV du laboratoire |
 
 ## Sources macroéconomiques

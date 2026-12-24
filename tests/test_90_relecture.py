@@ -126,7 +126,7 @@ def test_bls_en_une_requete(tmp_path):
     ser = lambda ids: json.dumps({"status": "REQUEST_SUCCEEDED", "message": [], "Results": {"series": [{"seriesID": i, "data": [{"year": "2026", "period": f"M{n:02d}", "periodName": "x", "value": str(100 + n), "footnotes": [{}]} for n in (2, 1)] if i != k[-1] else []} for i in ids]}}).encode()
     f = MS.Fetcher(tmp_path / "s", transport=lambda u, h, b=None: calls.append((u, h, b)) or (200, {}, ser(b["seriesid"])))
     db = CommonDB(tmp_path / "c.sqlite"); r = MS.sync(f, db, only=["bls_api"])[0]
-    assert r["ok"] and len(calls) == 1 and calls[0][2]["seriesid"] == k and int(calls[0][2]["endyear"]) - int(calls[0][2]["startyear"]) == 5 and calls[0][1]["Content-Type"] == "application/json"
+    assert r["ok"] and len(calls) == 1 and calls[0][2]["seriesid"] == k and int(calls[0][2]["endyear"]) - int(calls[0][2]["startyear"]) == 6 and calls[0][1]["Content-Type"] == "application/json"
     assert r["message"].startswith(f"{2 * (len(k) - 1)} valeurs") and MS.SERIES[k[-1]][0] in r["message"] and [x["value"] for x in db.series_get(k[0])] == [101, 102]
     g = MS.Fetcher(tmp_path / "t", transport=lambda u, h, b=None: (200, {}, ser(["ZZZ"])))
     assert "série inattendue ZZZ" in MS.sync(g, db, only=["bls_api"])[0]["message"]
@@ -165,7 +165,7 @@ def test_fichier_xml_de_la_reserve_federale(client, tmp_path):
     s = client.post(f"/macro/import-series?token={v['token']}").json(); assert s["kind"] == "fed" and [x["n"] for x in s["lines"]] == [2, 3] and s["lines"][0]["unit"] == "%"
     r = client.post(f"/macro/import-series?token={v['token']}&lines=2").json(); assert r["imported"] == {"FED_IP.B50001.S": 3}
     q = client.get("/macro/series?ids=FED_IP.B50001.S&how=mensuel").json(); assert q["data"]["FED_IP.B50001.S"] == [{"period": "2026-11", "value": 1.0}]
-    m = next(x for x in q["available"] if x["id"] == "FED_IP.B50001.S"); assert m["theme"] == "activité" and m["monthly"] and m["link"].endswith("/releases/g17/") and "Production industrielle" not in miss()
+    m = next(x for x in q["available"] if x["id"] == "FED_IP.B50001.S"); assert m["theme"] == "activité" and q["applied"]["FED_IP.B50001.S"] == {"how": "mensuel", "points": False} and m["link"].endswith("/releases/g17/") and "Production industrielle" not in miss()
     for bad in (dict(member="../x.xml"), dict(body="<vide/>")):
         with pytest.raises(ValueError):
             parse_fed(fed_zip(tmp_path / "b.zip", **bad))
@@ -367,3 +367,74 @@ def test_bande_des_transactions_bornee(client):
         assert client.get("/tape?inst=MES&least=400").json()["rows"] == [] and len(client.get("/tape?inst=MES").json()["rows"]) == 120
     finally:
         st.tlog = old
+
+
+# Extraits exacts des fichiers téléchargés sur le site du BEA le 24/12/2026 (domaine public américain).
+BEA_111 = """Table 1.1.1. Percent Change From Preceding Period in Real Gross Domestic Product\r
+[Percent] Seasonally adjusted at annual rates\r
+"Last Revised on: December 23, 2026 - Next Release Date January 28, 2027"\r
+Line,,2024,2024,2024,2024,2025,2025,2025,2025,2026,2026,2026\r
+Line,,Q1,Q2,Q3,Q4,Q1,Q2,Q3,Q4,Q1,Q2,Q3\r
+1,"        Gross domestic product",1.4,3.6,3.2,2.4,0.1,4.0,3.9,0.2,2.5,2.2,4.3\r
+2,Personal consumption expenditures,1.8,3.9,3.7,4.3,0.6,2.1,3.7,1.9,0.7,3.8,3.9\r
+14,"    Change in private inventories",---,---,---,---,---,---,---,---,---,---,---\r
+,Addendum:,,,,,,,,,,,\r
+27,"    Gross domestic product, current dollars",4.7,6.3,4.7,5.0,3.3,6.2,7.4,3.7,5.8,8.5,6.3\r
+"""
+BEA_284 = """"Table 2.8.4. Price Indexes for Personal Consumption Expenditures by Major Type of Product, Monthly"\r
+"[Index numbers, 2017=100; seasonally adjusted]"\r
+"Last Revised on: December 23, 2026 - Next Release Date January 28, 2027"\r
+Line,,2025,2025,2026,2026\r
+Line,,NOV,DEC,OCT,NOV\r
+1,"        Personal consumption expenditures (PCE)",128.045,128.455,132.773,132.847\r
+25,"    PCE excluding food and energy4",127.363,127.765,131.387,131.710\r
+"""
+
+
+def test_vrais_tableaux_du_bea():
+    """Les trimestres et les mois du fichier réel gardent leur date ; les séries connues sont reconnues ; un en-tête illisible est refusé."""
+    from macroflow.economic_series.series import parse_bea
+    g = parse_bea(BEA_111); a, b, c = g["lines"]
+    assert [r["period"] for r in a["rows"]] == ["2024-01", "2024-04", "2024-07", "2024-10", "2025-01", "2025-04", "2025-07", "2025-10", "2026-01", "2026-04", "2026-07"] and a["rows"][-1]["value"] == 4.3
+    assert (a["id"], b["id"], "id" in c, g["unit"]) == ("BEA_A191RL", "BEA_DPCERL", False, "% (rythme annuel, CVS)") and c["label"] == "Gross domestic product, current dollars"
+    p = parse_bea(BEA_284); assert [x["id"] for x in p["lines"]] == ["BEA_DPCERG", "BEA_DPCCRG"] and p["lines"][1]["rows"][-1] == {"period": "2026-11", "value": 131.71} and p["unit"] == "indice 2017=100 (CVS)"
+    assert "id" not in parse_bea(BEA_284.replace("2017=100", "2022=100"))["lines"][0]                  # autre base : jamais raccordée à la série connue
+    with pytest.raises(ValueError, match="périodes"):
+        parse_bea(BEA_111.replace("Q1,Q2,Q3,Q4,Q1,Q2,Q3,Q4,Q1,Q2,Q3", "a,b,c,d,a,b,c,d,a,b,c"))
+
+
+def flat(kind="M", base=100.0):
+    """Fichier complet au format réel du BEA : valeurs entre guillemets, milliers séparés par une virgule."""
+    if kind == "M":
+        rows = [("DPCERG", f"{y}M{m:02d}", f"{base + (y - 2017) * 2 + (m - 6.5) * .01:.3f}") for y in range(2017, 2027) for m in range(1, 13)] + [("DPCERC", "2026M11", "22,632,764"), ("XXXXXX", "2026M11", "1")]
+    else:
+        rows = [("A191RL", "2026Q2", "2.2"), ("A191RL", "2026Q3", "4.3"), ("DPCERC", "2026Q3", "22,327,469"), ("DPCERL", "2025Q1", "-0.6")]
+    return ("%SeriesCode,Period,Value\r\n" + "".join(f'{c},{p},"{v}"\r\n' for c, p, v in rows)).encode()
+
+
+def test_fichiers_complets_du_bea(client, tmp_path):
+    """Import des fichiers complets : rythmes jamais mélangés, base contrôlée, séries retirées des manques, variations adaptées au type de série."""
+    from macroflow.economic_series.series import parse_bea_flat
+    def put(name, b, lines=""):
+        v = client.post("/imports/validate", files={"file": (name, b)}).json(); assert v["kind"] == "bea_flat"
+        return client.post(f"/macro/import-series?token={v['token']}&lines={lines}").json()
+    s = put("NipaDataM.txt", flat("M")); assert [x["label"] for x in s["lines"]] == ["PCE, indice des prix CVS", "Consommation des ménages, valeur CVS"] and s["lines"][1]["last"]["value"] == 22632764
+    assert put("NipaDataM.txt", flat("M"), "1,2")["imported"] == {"BEA_DPCERG": 120, "BEA_DPCERC": 1}
+    assert set(put("NipaDataQ.txt", flat("Q"), "1,2,3")["imported"]) == {"BEA_A191RL", "BEA_DPCERL"}                  # la moyenne trimestrielle de DPCERC est écartée
+    q = client.get("/macro/series?ids=BEA_DPCERG,BEA_A191RL,BEA_DPCERC&how=annuel").json()
+    assert q["applied"]["BEA_DPCERG"] == {"how": "annuel", "points": False} and q["applied"]["BEA_A191RL"]["how"] == "niveau" and q["data"]["BEA_A191RL"][-1] == {**q["data"]["BEA_A191RL"][-1], "period": "2026-07", "value": 4.3}
+    assert q["data"]["BEA_DPCERC"][-1]["value"] == 22632764 and not {"PCE et Core PCE", "PIB réel annualisé"} & {x["label"] for x in q["unavailable"]}
+    L = [l["text"] for s in client.get("/macro/morning").json()["sections"] for l in s["lines"]]
+    assert "PIB réel : +4,3 % en rythme annuel au 3e trimestre 2026" in L and any(x.startswith("PCE : +1,7 % sur un an en décembre 2026") for x in L)
+    (tmp_path / "b.txt").write_bytes(flat("M", 90.0)); assert [x["id"] for x in parse_bea_flat(tmp_path / "b.txt")["lines"]] == ["BEA_DPCERC"]                  # indice dont la base a changé : refusé
+    for bad in (b"%SeriesCode,Period,Value\r\nA191RL,2025,1\r\n", b"%SeriesCode,Period,Value\r\nXX,2025M01,1\r\n"):
+        (tmp_path / "c.txt").write_bytes(bad)
+        with pytest.raises(ValueError):
+            parse_bea_flat(tmp_path / "c.txt")
+
+
+def test_un_taux_varie_en_points(client):
+    """Le chômage passe de 4,0 à 4,2 % : +0,2 point, pas +5 %. Un indice garde sa variation en pourcentage."""
+    db = client.app.state.hub.common; db.series_put("LNS14000000", [{"period": "2026-10", "value": 4.0}, {"period": "2026-11", "value": 4.2}], "Taux de chômage", "BLS"); db.series_put("CUSR0000SA0", [{"period": "2026-10", "value": 200.0}, {"period": "2026-11", "value": 201.0}], "CPI", "BLS")
+    q = client.get("/macro/series?ids=LNS14000000,CUSR0000SA0&how=mensuel").json()
+    assert q["data"]["LNS14000000"] == [{"period": "2026-11", "value": 0.2}] and q["applied"]["LNS14000000"] == {"how": "mensuel", "points": True} and q["data"]["CUSR0000SA0"][0]["value"] == 0.5 and not q["applied"]["CUSR0000SA0"]["points"]

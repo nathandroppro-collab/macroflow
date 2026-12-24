@@ -8,8 +8,9 @@ from .model import MacroEvent
 MONTH = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 # Indicateurs résumés : série, transformation, unité affichée. Un indice n'est jamais montré comme un taux.
 HEAD = (("CUSR0000SA0", "mensuel", "% sur un mois", "CPI global CVS"), ("CUUR0000SA0", "annuel", "% sur un an", "CPI global non CVS"), ("CUSR0000SA0L1E", "mensuel", "% sur un mois", "CPI sous-jacent CVS"), ("CUUR0000SA0L1E", "annuel", "% sur un an", "CPI sous-jacent non CVS"),
+        ("BEA_DPCERG", "annuel", "% sur un an", "PCE"), ("BEA_DPCCRG", "mensuel", "% sur un mois", "PCE sous-jacent"), ("BEA_DPCCRG", "annuel", "% sur un an", "PCE sous-jacent"),
         ("WPSFD4", "mensuel", "% sur un mois", "PPI, demande finale CVS"), ("CES0000000001", "variation", "milliers sur un mois", "Créations d'emplois non agricoles"), ("LNS14000000", "niveau", "%", "Taux de chômage"), ("CES0500000003", "mensuel", "% sur un mois", "Salaire horaire moyen"),
-        ("JTS000000000000000JOL", "niveau", "milliers", "Offres d'emploi JOLTS"), ("FED_IP.B50001.S", "mensuel", "% sur un mois", "Production industrielle CVS"))
+        ("JTS000000000000000JOL", "niveau", "milliers", "Offres d'emploi JOLTS"), ("FED_IP.B50001.S", "mensuel", "% sur un mois", "Production industrielle CVS"), ("BEA_A191RL", "trimestre", "% en rythme annuel", "PIB réel"))
 DAILY = (("FED_RIFSPFF_N.B", "Taux effectif des Fed Funds"), ("UST2Y", "Rendement US 2 ans"), ("UST10Y", "Rendement US 10 ans"), ("TIPS10Y", "Rendement réel US 10 ans"))
 
 
@@ -64,11 +65,11 @@ def morning(common, cfgs: dict, now: int) -> dict:
     S.append({"title": "Annonces du jour", "lines": L + [line(e, True) for e in soon[:4]]})
     V = []
     for k, how, unit, lab in HEAD:
-        rows = transform(common.series_get(k), how)
+        rows = transform(common.series_get(k), "niveau" if how == "trimestre" else how)
         raw = {r["period"]: r for r in common.series_get(k)}
         if rows:
             x = rows[-1]
-            V.append({"text": f"{lab} : {fr(x['value'], 0 if unit.startswith('milliers') else 1, how != 'niveau')} {unit} en {period(x['period'])}", "detail": [], "source": "BLS" if k in SERIES else "Réserve fédérale, fichier importé", "at": raw[x["period"]]["received"]})
+            V.append({"text": f"{lab} : {fr(x['value'], 0 if unit.startswith('milliers') else 1, how != 'niveau')} {unit} " + (f"au {(int(x['period'][5:7]) + 2) // 3}e trimestre {x['period'][:4]}".replace("1e ", "1er ") if how == "trimestre" else f"en {period(x['period'])}"), "detail": [], "source": "BLS" if k in SERIES else "BEA, fichier importé" if k.startswith("BEA_") else "Réserve fédérale, fichier importé", "at": raw[x["period"]]["received"]})
     for k, lab in DAILY:
         r = common.series_get(k)
         if len(r) > 1:

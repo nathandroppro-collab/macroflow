@@ -96,7 +96,7 @@ def test_series_importees(client, tmp_path):
     r = client.post(f"/macro/import-series?token={t}&lines=1&theme=inflation").json()
     i = next(iter(r["imported"]))
     s = client.get(f"/macro/series?ids={i}").json()
-    assert next(x for x in s["available"] if x["id"] == i)["unit"] == "Percent" and [v["value"] for v in s["data"][i]] == [.3, .4]
+    assert next(x for x in s["available"] if x["id"] == i)["unit"] == "%" and [v["value"] for v in s["data"][i]] == [.3, .4]
 
 
 def test_actualisation_impossible(client):

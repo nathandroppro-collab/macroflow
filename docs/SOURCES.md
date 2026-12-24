@@ -102,8 +102,8 @@ Un indice de niveau n'est jamais présenté comme un taux : les variations mensu
 
 | Série | Solution prévue | Lien |
 |---|---|---|
-| PCE et Core PCE | Import des tableaux gratuits du BEA | https://www.bea.gov/data/personal-consumption-expenditures-price-index |
-| PIB réel annualisé | Import des tableaux gratuits du BEA | https://www.bea.gov/data/gdp/gross-domestic-product |
+| PCE et Core PCE | Import gratuit : fichier mensuel complet du BEA, ou son tableau 2.8.4 en CSV | https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles |
+| PIB réel annualisé | Import gratuit : fichier trimestriel complet du BEA, ou son tableau 1.1.1 en CSV | https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles |
 | Production industrielle | Téléchargez le fichier XML de la page G.17, puis importez-le ici | https://www.federalreserve.gov/releases/g17/ |
 | Ventes au détail | Import d'un fichier autorisé | https://www.census.gov/retail/index.html |
 | ISM et PMI | Données sous licence : aucun accès gratuit automatisé | — |
@@ -128,6 +128,17 @@ La Réserve fédérale met ces fichiers XML zippés à disposition pour un tél�
 | `CAPUTL.B50001.S` | Taux d'utilisation des capacités CVS | % | mensuel | https://www.federalreserve.gov/releases/g17/ |
 | `JRXWTFB_N.B` | Dollar, indice large nominal | indice janv. 2006=100 | quotidien | https://www.federalreserve.gov/releases/h10/ |
 | `JRXWTFN_N.B` | Dollar, indice des économies avancées | indice janv. 2006=100 | quotidien | https://www.federalreserve.gov/releases/h10/ |
+
+Le BEA publie ses comptes nationaux complets, gratuitement et sans compte, dans la rubrique « Flat Files » de ses données interactives : https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles. Son site interdit la collecte automatique de ces fichiers : téléchargez-les vous-même (données mensuelles pour le PCE, trimestrielles pour le PIB), puis importez-les. Ses tableaux interactifs exportés en CSV sont acceptés aussi.
+
+| Série du BEA | Libellé | Unité | Rythme |
+|---|---|---|---|
+| `DPCERG` | PCE, indice des prix CVS | indice 2017=100 | mensuel |
+| `DPCCRG` | PCE sous-jacent, indice des prix CVS | indice 2017=100 | mensuel |
+| `A191RL` | PIB réel, variation trimestrielle annualisée | % en rythme annuel | trimestriel |
+| `DPCERL` | Consommation réelle, variation trimestrielle annualisée | % en rythme annuel | trimestriel |
+| `DPCERC` | Consommation des ménages, valeur CVS | millions USD, rythme annuel | mensuel |
+| `A191RX` | PIB réel, niveau CVS | millions USD chaînés 2017, rythme annuel | trimestriel |
 
 ## Pages de consultation manuelle
 

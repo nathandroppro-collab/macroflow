@@ -42,13 +42,13 @@ Onglet **Conjoncture**, bouton **Synchroniser les sources gratuites**. Rien n'es
 | Réserve fédérale, RSS | communiqués de politique monétaire, discours | à la publication |
 | Trésor américain, XML | taux 2, 10 et 30 ans, taux réel 10 ans, écart 10 − 2 ans, compensation d'inflation approchée | quotidien |
 
-Les neuf séries du BLS tiennent en **une seule requête**, sur six ans, pour 25 requêtes gratuites par jour. Les taux du Trésor remontent aussi à six ans : la vue « 5 ans » est complète dès la première synchronisation.
+Les neuf séries du BLS tiennent en **une seule requête**, sur sept ans, pour 25 requêtes gratuites par jour. Les taux du Trésor remontent aussi à six ans : la vue « 5 ans » est complète dès la première synchronisation.
 
 Chaque source a un quota local plus strict que sa limite publiée et un cache daté. Quota atteint : les appels cessent, la date du prochain essai s'affiche, les données en cache restent visibles et marquées « ancien ».
 
 **Calendrier et flux RSS du BLS.** Son site refuse les programmes qui n'indiquent aucun contact. Deux solutions gratuites : télécharger le fichier ICS avec votre navigateur puis l'importer, ou saisir un contact facultatif dans **Sources et latence**. Ce contact reste sur votre PC et n'est envoyé qu'au BLS. Son API de données (CPI, emploi, PPI) n'est pas concernée.
 
-À importer vous-même, gratuitement : Fed Funds, production industrielle et dollar depuis les fichiers XML de la Réserve fédérale, PCE et PIB depuis les tableaux du BEA, ventes au détail, allocations chômage, calendriers ICS ou CSV. Le détail est dans [SOURCES.md](SOURCES.md).
+À importer vous-même, gratuitement : Fed Funds, production industrielle et dollar depuis les fichiers XML de la Réserve fédérale, PCE et PIB depuis les fichiers complets du BEA (rubrique « Flat Files », données mensuelles puis trimestrielles) ou ses tableaux en CSV, ventes au détail, allocations chômage, calendriers ICS ou CSV. Le détail est dans [SOURCES.md](SOURCES.md).
 
 ## Ce que les données gratuites ne permettent pas
 

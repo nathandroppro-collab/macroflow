@@ -65,7 +65,12 @@ Tout se règle dans l'**Atelier de stratégie** : réglage global, exception par
 
 ![Conjoncture, données officielles](images/conjoncture.png)
 
-Fed Funds, production industrielle et dollar s'importent en deux gestes : lien **XML** sur la page H.15, G.17 ou H.10 de la Réserve fédérale, puis **Choisir un fichier**.
+Quelques séries s'importent en deux gestes, puis **Choisir un fichier** :
+
+- **PCE et PIB** : site du BEA, rubrique « Flat Files », fichiers mensuel et trimestriel.
+- **Fed Funds, production industrielle, dollar** : lien **XML** des pages H.15, G.17 et H.10 de la Réserve fédérale.
+
+Les liens sont dans le panneau **Importer une série**.
 
 Le calendrier d'un replay appartient à son jeu de données. Le calendrier public du jour ne s'y mélange jamais.
 

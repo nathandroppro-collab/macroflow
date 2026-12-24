@@ -125,6 +125,8 @@ Liste personnelle : `macro_add` fait d'une annonce secondaire une annonce élev�
 
 Étude de l'apport du filtre : sans filtre, calendrier seul, strict, clôture préventive, réception retardée de 3 minutes (l'heure officielle ne bouge pas) et publication retardée de 2 minutes (les deux glissent). Aucun chiffre n'est connu du bot avant sa réception.
 
+Séries économiques : un indice peut s'afficher en variation mensuelle ou annuelle, en %. Un taux, comme le chômage, varie en **points**. Une série trimestrielle n'a pas de variation mensuelle : elle reste à son niveau. Un trimestre est daté de son premier mois. Deux bases d'indice différentes ne sont jamais raccordées.
+
 Résumé du matin : il lit le calendrier public, les dernières valeurs, les révisions des 35 derniers jours et les messages officiels des trois derniers jours. Ce qui n'a pas été reçu est nommé, jamais supposé.
 
 Réaction : référence au dernier milieu bid/ask valide avant l'heure officielle. Deuxième lecture depuis la réception locale, seule utilisable par un bot. À 1 seconde, N/D si les données n'ont pas cette résolution.

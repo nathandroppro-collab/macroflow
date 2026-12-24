@@ -36,7 +36,7 @@ Stratégie A, réglages initiaux, 45 séances fictives à graine fixe, quatre co
 | BLS, API v1 | **reçue le 24/12/2026** : neuf séries, 633 valeurs, en une seule requête. Auparavant, un appel par série épuisait le quota de l'adresse partagée (une série sur neuf reçue le 23/12) |
 | Réserve fédérale, fichiers XML H.15, G.17 et H.10 | téléchargés à la main et importés le 24/12/2026 : sept séries, valeurs jusqu'au 22/12/2026. Le site annonce ce téléchargement comme manuel, donc MACROFLOW ne l'automatise pas |
 | BLS, flux RSS et calendrier ICS | **refusés** le 24/12/2026 (HTTP 403) : le site du BLS bloque les programmes qui n'indiquent aucun contact. MACROFLOW n'en transmet aucun par défaut et n'essaie pas de contourner ce refus. Décodeurs testés sur des exemples locaux |
-| BEA | import testé sur un tableau construit au même format, **pas sur un vrai fichier téléchargé** |
+| BEA, fichiers complets mensuel et trimestriel, tableaux 1.1.1 et 2.8.4 en CSV | téléchargés sur leur site et importés le 24/12/2026 : PCE jusqu'en novembre 2026, PIB du 3e trimestre à +4,3 %. Les deux formats donnent les mêmes valeurs. Leur site interdit la collecte automatique de ces fichiers : l'import reste manuel |
 
 Contrôle croisé du 22/12/2026 : le rendement à 10 ans vaut 5,02 % dans le flux du Trésor comme dans le fichier H.15 de la Réserve fédérale.
 
@@ -65,6 +65,8 @@ Caractéristiques des contrats : MES, MNQ et MGC (10 onces, 0,10 = 1 USD) retrou
 | Le guide partait de l'heure de l'ancien scénario | Corrigé, chaque bouton du guide est testé dans un navigateur |
 | Neuf appels au BLS par synchronisation, quota vite atteint | Une seule requête pour toutes les séries |
 | Laboratoire sans choix des actifs, de la version ni des dates sur données fictives | Sélecteurs ajoutés, trouvés manquants à la relecture du cahier des charges |
+| Un vrai tableau trimestriel du BEA aurait eu tous ses trimestres datés de décembre. L'exemple construit pour les tests ne montrait pas l'erreur | En-tête réel reconnu, extraits réels ajoutés aux tests, et refus de toute période en double |
+| Variation annuelle du taux de chômage présentée en % | Un taux varie désormais en points |
 | Fermer MACROFLOW pendant une étude : arrêt en plus de 10 s, ou quatre processus de calcul oubliés après une fermeture brutale | Arrêt en moins d'une seconde, aucun processus orphelin, étude marquée « interrompu ». Trouvé en observant la machine, testé depuis |
 | Deux copies de MACROFLOW sur le même PC : la seconde pouvait se croire déjà lancée | Chaque copie vérifie que le serveur qui répond est bien le sien |
 | Vue « 5 ans » avec deux années de taux seulement | Six années synchronisées |

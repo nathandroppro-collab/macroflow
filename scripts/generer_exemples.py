@@ -38,7 +38,7 @@ def side_files():
         "FICTIF-CPI;CPI;IPC mensuel (fictif);février 2026;%;variation mensuelle CVS;2026-03-17T10:30;America/New_York;Exemple MACROFLOW;US;major;MES|MNQ|MGC;0,2;0,3;0,3;2026-03-16T12:00;consensus;2026-03-01T09:00;0,4;2026-03-17T10:30:00;2026-03-17T10:30:01;;",
         "FICTIF-FOMC;FOMC;Décision de taux (fictive);mars 2026;%;borne haute;2026-03-17T14:00;America/New_York;Exemple MACROFLOW;US;fomc;MES|MNQ|MGC;4;;4;2026-03-16T12:00;estimation personnelle;2026-03-01T09:00;4;2026-03-17T14:00:00;2026-03-17T14:00:01;oui;2026-03-17T15:21"]) + "\n", "utf-8")
     (OUT / "macro" / "serie-fictive.csv").write_text("series_id,label,theme,unit,period,value,source\n" + "".join(f"DEMO_PCE,PCE mensuel (FICTIF),inflation,%,2025-{m:02d},{v},Exemple MACROFLOW\n" for m, v in enumerate((.3, .4, .1, .2, .2, .3, .2, .3, .3, .2, .1, .3), 1)), "utf-8")
-    (OUT / "macro" / "tableau-bea-fictif.csv").write_text('"Table fictive au format BEA. Percent Change From Preceding Period"\n"[Percent] Seasonally adjusted"\n"Exemple MACROFLOW, valeurs inventées"\nLine,,2026,2026\n,,"JAN","FEB"\n1,"Personal consumption expenditures (FICTIF)",0.3,0.4\n26,"PCE excluding food and energy (FICTIF)",0.2,---\n', "utf-8")
+    (OUT / "macro" / "tableau-bea-fictif.csv").write_text('"Table fictive au format BEA. Percent Change From Preceding Period"\n"[Percent] Seasonally adjusted"\n"Exemple MACROFLOW, valeurs inventées"\nLine,,2026,2026\nLine,,JAN,FEB\n1,"Personal consumption expenditures (FICTIF)",0.3,0.4\n26,"PCE excluding food and energy (FICTIF)",0.2,---\n', "utf-8")
     t = at(syn.DEMO_DAY, "10:00")
     c = demo_chain("MES", 6900.0, t, syn.DEMO_DAY)
     ny = lambda u: from_us(u, NY).strftime("%Y-%m-%dT%H:%M:%S")
