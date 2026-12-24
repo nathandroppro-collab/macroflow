@@ -15,12 +15,14 @@ now = lambda: int(time.time() * SEC)
 
 
 def test_interfaces_et_profil_en_fichiers(tmp_path):
+    """Source et passerelle respectent leur interface ; les quatre fichiers de config/ donnent le profil initial."""
     e = engine(("MES",))
     assert isinstance(e.broker, ExecutionGateway) and isinstance(Tail(tmp_path / "x.csv"), MarketFeed)
     assert read_files(ROOT / "config") == default_doc()                         # les quatre fichiers livrés sont le profil initial
 
 
 def test_calendrier_fournisseur_a_chicago():
+    """Calendrier fourni à l'heure de Chicago : fermeture anticipée et jour férié convertis à New York."""
     c = MarketCalendar.from_dict({"name": "x", "timezone": "America/Chicago", "early_closes": {"2026-03-18": "12:00"}, "holidays": ["2026-03-19"]})
     w = c.window(date(2026, 3, 18), effective(default_doc(), "MES"))
     assert w.early and hm(w.end) == "13:00" and hm(w.last_entry) == "12:40" and hm(w.flat) == "12:55"      # 12:00 Chicago = 13:00 New York
@@ -33,6 +35,7 @@ def paper(c, f, **kw):
 
 
 def test_flux_differe_etiquete(client, tmp_path):
+    """Flux différé : étiquette, horloge décalée et automatisation bloquée sans référentiel."""
     f = tmp_path / "f.csv"
     ev = [e for e in F.scenario_events("rebond") if e[2] == "MES" and e[1] < 2][30000:30100]
     f.write_text("".join(tail_line(lambda t: now() - 900 * SEC, e, "MESM6") for e in ev))
@@ -44,6 +47,7 @@ def test_flux_differe_etiquete(client, tmp_path):
 
 
 def test_saut_d_horloge(client, tmp_path):
+    """Saut d'horloge du poste : flux bloqué jusqu'à la resynchronisation."""
     f = tmp_path / "f.csv"; f.write_text("type,event_time,received_at,instrument,sequence,trade_id,price,quantity,side\n")
     _, rt = paper(client, f, fictive=True)
     with rt.lock:
@@ -55,6 +59,7 @@ def test_saut_d_horloge(client, tmp_path):
 
 
 def test_publications_rattachees_au_calendrier(client, tmp_path):
+    """Chiffre ou communiqué officiel rattaché à l'annonce prévue, sans heure officielle inventée."""
     hub = client.app.state.hub; t = now()
     ev = lambda uid, fam, kind, dt: {"uid": uid, "title": fam, "scheduled": t + dt * SEC, "precision": "minute", "family": fam, "kind": kind, "unit": "%"}
     hub.common.calendar_put("test", [ev("c", "CPI", "major", -120), ev("f", "FOMC", "fomc", -60), ev("z", "NFP", "major", 3600), {**ev("j", "GDP", "high", 100), "precision": "jour"}])
@@ -74,6 +79,7 @@ def test_publications_rattachees_au_calendrier(client, tmp_path):
 
 
 def test_securite_locale(client):
+    """Hôte et origine étrangers refusés, champs inconnus rejetés, requête rejouée sans second effet."""
     assert client.get("/state", headers={"host": "exemple.org"}).status_code == 403                          # rebond DNS
     assert client.post("/bot/start", json={}, headers={"origin": "https://exemple.org"}).status_code == 403
     assert client.post("/bot/start", json={"mode": "live"}).status_code == 422 and client.post("/bot/start", json={"courtier": 1}).status_code == 422
@@ -118,6 +124,7 @@ def test_etude_lue_pendant_son_calcul(client):
 
 
 def test_test_final_ouvert_une_seule_fois_meme_en_parallele(client, monkeypatch):
+    """Huit demandes simultanées d'ouverture du test final : une seule acceptée."""
     from concurrent.futures import ThreadPoolExecutor
     J = client.app.state.hub.jobs
     j = J._new("optimize", "Optimisation", 1)

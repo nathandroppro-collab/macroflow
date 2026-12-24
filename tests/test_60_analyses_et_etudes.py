@@ -71,6 +71,7 @@ def test_gex_integre_de_bout_en_bout(client, parquet_demo):
 
 
 def test_macro_csv_attachee_a_un_jeu(client, parquet_demo, tmp_path):
+    """Calendrier historique attaché à un jeu : utilisé par ce replay et par lui seul."""
     a = imp(client, parquet_demo / "transactions.parquet", "macro", fictive=True)["dataset"]
     H = "event_id;family;title;scheduled;timezone;kind;unit;previous;consensus;consensus_at;value;official_at;received_at"
     f = tmp_path / "macro.csv"
@@ -87,6 +88,7 @@ def test_macro_csv_attachee_a_un_jeu(client, parquet_demo, tmp_path):
 
 
 def test_series_importees(client, tmp_path):
+    """Séries au modèle CSV et tableau au format du BEA ; lignes invalides citées."""
     f = tmp_path / "bea.csv"; f.write_text('"Table 2.8.7. Percent Change"\n"[Percent]"\nLine,,2026,2026\n,,"JAN","FEB"\n1,PCE,0.3,0.4\n26,PCE hors alimentation,0.2,---\n')
     t = upload(client, f)["token"]
     p = client.post(f"/macro/import-series?token={t}").json()
@@ -98,6 +100,7 @@ def test_series_importees(client, tmp_path):
 
 
 def test_actualisation_impossible(client):
+    """Flux interrompu ou donnée périmée : aucun nouveau score, l'ancien résultat reste daté."""
     client.post("/replay", json={"action": "load", "source": {"type": "scenario", "key": "coupure"}})
     client.post("/replay", json={"action": "seek", "t": at(DEMO_DAY, "10:08")}); a = launch(client)
     client.post("/replay", json={"action": "seek", "t": at(DEMO_DAY, "10:10")}); b = launch(client)
@@ -109,6 +112,7 @@ def test_actualisation_impossible(client):
 
 
 def test_canaux_separes_et_analyse_en_direct(client):
+    """Canaux market, macro, risk et health distincts ; progression de l'analyse sur son propre canal."""
     hub = client.app.state.hub
     with client.websocket_connect("/stream?mode=demo&channels=risk") as ws:
         assert ws.receive_json()["ch"] == "snapshot"
@@ -137,6 +141,7 @@ def test_canaux_separes_et_analyse_en_direct(client):
 
 
 def test_gex_releves_successifs_et_cadences(client):
+    """Relevés d'options successifs : chaque instant n'utilise que ce qui était disponible ; cadences des strikes et des niveaux."""
     t = at(DEMO_DAY, "10:00")
     c = demo_chain("MES", 6900, t, DEMO_DAY)
     c.options += [replace(o, vol_at=t + 60 * SEC, iv=o.iv * 1.5) for o in c.options]
@@ -153,12 +158,14 @@ def test_gex_releves_successifs_et_cadences(client):
 
 
 def test_derive_des_modeles():
+    """Un modèle dont les prévisions réalisées se dégradent est suspendu."""
     m = {"brier": .5}
     good, bad = ({"hausse": .8, "baisse": .1, "range": .1}, "hausse"), ({"hausse": .8, "baisse": .1, "range": .1}, "baisse")
     assert ML.realized_drift(m, [bad] * 29) == "" and ML.realized_drift(m, [good] * 40) == "" and "dérive" in ML.realized_drift(m, [bad] * 40)
 
 
 def test_etude_macro_et_reactions(client):
+    """Étude avec et sans filtre macro ; réactions regroupées par famille d'annonce et signe de surprise."""
     j = job(client, client.post("/backtests", json={"plan": "macro", "sessions": 6, "roots": ["MES"]}))
     m = j["macro"]
     assert m["net_effect"] == -(m["avoided"] + m["missed"]) and m["refused"] == len(m["trades"]) and sum(g["refused"] for g in m["groups"]) == m["refused"] and m["weak"] == (m["refused"] < 10)
@@ -169,6 +176,7 @@ def test_etude_macro_et_reactions(client):
 
 
 def test_validation_glissante_et_test_final_scelle(client):
+    """Validation glissante placée avant le test final ; profondeur insuffisante signalée."""
     r = client.post("/backtests", json={"plan": "walkforward", "sessions": 20})
     assert r.status_code == 400 and "Profondeur insuffisante" in r.json()["error"] and "100" in r.json()["error"]
     j = job(client, client.post("/backtests", json={"plan": "walkforward", "sessions": 13, "roots": ["MES"], "train": 5, "test": 5}))
@@ -177,6 +185,7 @@ def test_validation_glissante_et_test_final_scelle(client):
 
 
 def test_optimisation_puis_ouverture_unique(client):
+    """Optimisation sur développement et validation ; test final ouvert une seule fois."""
     j = job(client, client.post("/backtests", json={"plan": "optimize", "sessions": 10, "roots": ["MES"]}))
     s = j["split"]
     assert s["sealed"] and s["dev"][1] < s["val"][0] and s["val"][1] < s["test"][0] and j["variants_tried"] == 12 and j.get("test") is None

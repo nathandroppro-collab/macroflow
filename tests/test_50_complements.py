@@ -66,6 +66,7 @@ def test_import_niveau_a_identique_au_moteur_direct(client, parquet_demo):
 
 
 def test_versions_observee_et_corrigee(client, tmp_path):
+    """Transactions corrigées ou annulées : vue observée et vue corrigée conservées séparément."""
     L = ["event_time_utc,instrument_id,trade_id,price,quantity,aggressor_side,flags", "2026-03-17T14:30:01Z,MESH6,a,6900.00,3,BUY,", "2026-03-17T14:30:02Z,MESH6,b,6900.25,4,SELL,", "2026-03-17T14:30:02Z,MESH6,c,6900.25,4,SELL,",
          "2026-03-17T14:30:09Z,MESH6,a,6900.00,5,BUY,CORRECTION", "2026-03-17T14:30:12Z,MESH6,b,6900.25,4,SELL,CANCEL", "2026-03-17T14:30:13Z,MESH6,c,6900.25,4,SELL,", "2026-03-17T14:30:14Z,MESH6,d,6900.10,4,SELL,", "2026-03-17T14:30:15Z,SPY,e,690,1,BUY,", "2026-03-17T14:30:16Z,MESH6,f,6900,0,BUY,"]
     p = tmp_path / "t.csv"; p.write_text("\n".join(L))
@@ -80,6 +81,7 @@ def test_versions_observee_et_corrigee(client, tmp_path):
 
 
 def test_agresseurs_estimes_et_codes_inverses():
+    """Niveau B : côtés estimés contre les cotations antérieures ; des codes acheteur et vendeur inversés sont détectés."""
     import numpy as np
     tt = np.array([10, 20, 30, 40, 9_000_000]); tp = np.array([101, 100, 100, 99, 101])
     e = FL.classify_by_quotes(tt, tp, np.array([5, 25]), np.array([100, 99]), np.array([101, 101]), 2_000_000)
@@ -136,6 +138,7 @@ def test_reglages_a_chaud(client):
 
 
 def test_retour_arriere_puis_relecture_identiques(client):
+    """Retour arrière puis relecture : mêmes décisions, exécutions et soldes."""
     client.post("/replay", json={"action": "load", "source": {"type": "scenario", "key": "demo"}}); client.post("/bot/start", json={})
     T = at(DEMO_DAY, "10:12") + 7 * SEC
     a = client.post("/replay", json={"action": "seek", "t": T + 4 * MIN}).json()
@@ -147,6 +150,7 @@ def test_retour_arriere_puis_relecture_identiques(client):
 
 
 def test_arret_du_programme_et_reprise(tmp_path):
+    """Arrêt du serveur en position, puis redémarrage : heure, position, protection et journal retrouvés."""
     from fastapi.testclient import TestClient
     from macroflow.api.app import create_app
     with TestClient(create_app(tmp_path)) as c:
@@ -174,6 +178,7 @@ def test_variante_intrabougie():
 
 
 def test_ancrages_evenement_et_pivot():
+    """VWAP ancré sur une heure, une annonce ou un pivot, jamais avant la confirmation de ce pivot."""
     d = with_values(default_doc(), anchor_1="event", anchor_2="pivot_low")
     e, ev = scenario_engine("demo", d); run(e, ev, at(DEMO_DAY, "10:20"))
     st = e.states["MES"]
@@ -188,6 +193,7 @@ def test_ancrages_evenement_et_pivot():
 
 
 def test_alertes_locales():
+    """Alertes à 30, 10 et 1 minute, puis à la réception du chiffre."""
     e, ev = scenario_engine("demo"); run(e, ev, at(DEMO_DAY, "10:31"))
     A = [(hm(j["t"]), j["data"]["minutes"]) for j in e.journal if j["type"] == "ALERTE" and j["data"]["event"] == "DEMO-IPC"]
     assert A == [("10:00", 30), ("10:20", 10), ("10:29", 1), ("10:30", 0)]
@@ -195,6 +201,7 @@ def test_alertes_locales():
 
 @pytest.mark.parametrize("kind,expect", [("coupure", "disconnected"), ("trou", "gap"), ("spread", None), ("fige", None), ("saut", None)])
 def test_incidents_simules(client, kind, expect):
+    """Coupure, messages perdus, spread élargi, cotations figées et saut de prix : effet attendu, protections conservées."""
     client.post("/bot/start", json={}); client.post("/replay", json={"action": "seek", "t": at(DEMO_DAY, "10:07")})
     r = client.post("/bot/incident", json={"inst": "MES", "incident": kind, "seconds": 60, "ticks": 6})
     assert r.status_code == 200, r.text
@@ -214,6 +221,7 @@ def test_incidents_simules(client, kind, expect):
 
 
 def test_mode_assiste_et_observation(client):
+    """Observation : aucun ordre. Assisté : confirmation obligatoire, proposition périmée refusée."""
     client.post("/replay", json={"action": "load", "source": {"type": "scenario", "key": "rebond"}})
     client.post("/bot/start", json={}); client.post("/bot/policy", json={"policy": "assisted"})
     s = client.post("/replay", json={"action": "step", "step": "signal"}).json()
@@ -232,6 +240,7 @@ def test_mode_assiste_et_observation(client):
 
 
 def test_strategie_b_et_actif_non_negocie():
+    """Stratégie B sur cassure et nouveau test ; un actif désactivé est analysé sans être négocié."""
     d = with_values(default_doc(), strategy_b=True)
     e, ev = scenario_engine("cassure", d); e.command("start"); run(e, ev)
     s = next(s for s in e.signals if s.strat == "B")

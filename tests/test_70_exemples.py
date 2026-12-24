@@ -7,6 +7,7 @@ S = Path(__file__).resolve().parents[1] / "samples"
 
 
 def test_petit_jeu_verifiable_a_la_main(client):
+    """Petit jeu : VWAP, variance, delta, couverture et empilement égaux au calcul à la main."""
     a = imp(client, S / "petit/transactions.csv", "petit", fictive=True)
     assert a["report"]["errors"] == 0 and a["report"]["valid"] == 12
     a = imp(client, S / "petit/cotations.csv", "petit", fictive=True, dataset=a["dataset"]["id"])["dataset"]
@@ -26,6 +27,7 @@ def test_petit_jeu_verifiable_a_la_main(client):
 
 
 def test_autres_exemples(client):
+    """Bougies, calendrier, séries et chaîne d'options fournis dans samples/ : tous importables."""
     a = imp(client, S / "petit/bougies.csv", "bougies", fictive=True)["dataset"]
     assert a["level"] == "C"
     r = client.post(f"/macro/import?token={upload(client, S / 'macro/calendrier-historique-fictif.csv')['token']}&dataset={a['id']}").json()
@@ -40,12 +42,14 @@ def test_autres_exemples(client):
 
 
 def test_flux_exemple():
+    """Fichier de flux continu fourni : lu en entier, dans l'ordre, sans erreur."""
     from macroflow.market_local.tail import Tail
     t = Tail(S / "flux/flux-fictif.csv"); L = t.poll()
     assert len(L) > 500 and t.errors == 0 and {e[2] for e in L} == set(ROOTS) and [e[0] for e in L] == sorted(e[0] for e in L) and t.backlog == 0
 
 
 def test_long_jeu_importable(client):
+    """Jeu long de 13 séances : importé, rejoué, avec des trades."""
     p = S / "long/transactions-fictives.parquet"
     if not p.exists():
         pytest.skip("jeu long absent : python scripts/generer_exemples.py --long")

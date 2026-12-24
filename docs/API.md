@@ -519,8 +519,8 @@ Réponse 200 :
  "version": "2.3.0",
  "status": "ok",
  "uptime_s": 4,
- "memory_mb": 311,
- "cpu_s": 4.47,
+ "memory_mb": 312,
+ "cpu_s": 4.65,
  "python": "3.12.3",
  "os": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
  "cpu": 4,
@@ -538,7 +538,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-963c8d",
+ "run": "demo-demo-de5b34",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -650,11 +650,11 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-a99fd4518b"
+ "id": "A-4b7ea24326"
 }
 ```
 
-### GET /analyses/A-a99fd4518b
+### GET /analyses/A-4b7ea24326
 
 Lecture du résultat.
 
@@ -662,7 +662,7 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-a99fd4518b",
+ "id": "A-4b7ea24326",
  "status": "terminée",
  "stage": 3,
  "stages": [
@@ -670,7 +670,7 @@ Réponse 200 :
   "… 3 autres"
  ],
  "mode": "demo",
- "run": "demo-demo-963c8d",
+ "run": "demo-demo-de5b34",
  "t_ref": 1773756000100001,
  "badge": {
   "text": "DÉMO FICTIVE",
@@ -681,7 +681,7 @@ Réponse 200 :
  "model_config": "b958a00e9c71",
  "score_version": "A4-1",
  "include_gex": false,
- "first_ms": 2.5406,
+ "first_ms": 2.0755,
  "…": "6 autres champs"
 }
 ```
@@ -734,7 +734,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-963c8d",
+ "run": "demo-demo-de5b34",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -769,7 +769,7 @@ Réponse 200 :
 ```json
 [
  {
-  "order_id": "O:demo-demo-963c8d:MES:A:L:1773756120:E",
+  "order_id": "O:demo-demo-de5b34:MES:A:L:1773756120:E",
   "inst": "MES",
   "role": "entry",
   "side": 1,
@@ -781,7 +781,7 @@ Réponse 200 :
   "t_active": 1773756240250000,
   "t_expire": 1773756360000000,
   "trade_id": null,
-  "intent_id": "I:demo-demo-963c8d:MES:A:L:1773756120",
+  "intent_id": "I:demo-demo-de5b34:MES:A:L:1773756120",
   "status": "accepté",
   "…": "5 autres champs"
  }
@@ -795,7 +795,7 @@ Réponse 200 :
 ```json
 [
  {
-  "signal_id": "demo-demo-963c8d:MES:A:L:1773756120",
+  "signal_id": "demo-demo-de5b34:MES:A:L:1773756120",
   "inst": "MES",
   "strat": "A",
   "side": 1,
@@ -822,7 +822,7 @@ Requête :
 
 ```json
 {
- "token": "49612fd4a5184c7ba0a86afc6449ea52.csv",
+ "token": "a2f81591b6174761ae81274d3edb5e88.csv",
  "kind": "trades",
  "mapping": {
   "event_time_utc": "event_time_utc",
@@ -874,9 +874,9 @@ Réponse 200 :
   "signed_pct": 98.65
  },
  "dataset": {
-  "id": "petit-jeu-6b84fb",
+  "id": "petit-jeu-a3f2ec",
   "name": "petit jeu",
-  "created": 1798073733.995,
+  "created": 1798073932.5994,
   "files": {
    "trades": [
     {
@@ -903,7 +903,7 @@ Réponse 200 :
   "signed_by_source": true,
   "sequence_contiguous": false,
   "fictive": true,
-  "provenance": "6449ea52.csv",
+  "provenance": "3edb5e88.csv",
   "level": "B",
   "capabilities": {
    "MES": {
@@ -1051,9 +1051,9 @@ Réponse 200 :
  "contacted": [],
  "datasets": [
   {
-   "id": "petit-jeu-6b84fb",
+   "id": "petit-jeu-a3f2ec",
    "name": "petit jeu",
-   "created": 1798073733.995,
+   "created": 1798073932.5994,
    "files": {
     "trades": [
      {

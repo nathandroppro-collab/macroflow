@@ -211,7 +211,8 @@ def _cards(st, h, k, now) -> list[dict]:
           M("Rangées consécutives exigées", c.fp_stack, None, "rangées", None, param="fp_stack"), M(f"Empilements acheteurs ({z['fp']} min)", nb, None, "", te), M(f"Empilements vendeurs ({z['fp']} min)", ns, None, "", te),
           M("Détail", " ; ".join(lst) or "aucun empilement"), M("POC de barre", P(poc), None, sp.unit, te), M("Rangées exclues (dénominateur nul ou bord)", exc, None, "rangées", te),
           M("Absorptions possibles", " ; ".join(f"{hm(x.start)} {'achat' if x.ab_cand > 0 else 'vente'}" for x in win if x.ab_cand) or "aucune", None, "", None, "Une absorption non confirmée ne compte pas.", "absorption_delta"),
-          M("Absorptions confirmées", " ; ".join(f"{hm(x.start)} {'achat' if x.ab_conf > 0 else 'vente'}" for x in win if x.ab_conf) or "aucune", None, "", None, "clôture suivante au-delà de la barre d'absorption")]
+          M("Absorptions confirmées", " ; ".join(f"{hm(x.start)} {'achat' if x.ab_conf > 0 else 'vente'}" for x in win if x.ab_conf) or "aucune", None, "", None, "clôture suivante au-delà de la barre d'absorption"),
+          M("Épuisement", "non calculé", None, "", None, "Lecture facultative, absente de cette version : aucun effet sur le score.")]
     contra = k["F"] is not None and any(x > 0 for x in k["fp_events"]) and any(x < 0 for x in k["fp_events"])
     card("footprint", "Footprint", "contradictoire" if contra else lat(k["F"]), "Transactions signées requises" if k["F"] is None else f"{nb} empilement(s) acheteur(s), {ns} vendeur(s) sur {z['fp']} min",
          f"Flux, moitié du poids {fr(w[2])}", None if k["F"] is None or ct[2] is None else w[2] * k["F"] / 2, k["F"] is not None, mt, f"F = moyenne des événements par minute = {fr(k['F'], 3)}")
