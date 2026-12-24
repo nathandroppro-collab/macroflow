@@ -5,6 +5,7 @@ Le fil de décision ne fait ni HTTP, ni base analytique, ni appel macro distant.
 from __future__ import annotations
 import threading, time, uuid
 from bisect import bisect_left, bisect_right
+from itertools import islice
 from dataclasses import replace
 from datetime import date
 from ..config import effective, digest, BY_KEY
@@ -597,7 +598,7 @@ class Runtime:
         with self.lock:
             st, sp = self.eng.states[r], SPECS[r]
             out = []
-            for t, p, q, s in reversed(st.tlog):
+            for t, p, q, s in islice(reversed(st.tlog), 50_000):          # lecture bornée : le moteur n'attend jamais cette vue
                 if q >= least:
                     out.append([t, round(p * sp.tick, 4), q, s])
                     if len(out) >= n:

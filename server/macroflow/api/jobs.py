@@ -2,8 +2,20 @@
 from __future__ import annotations
 import os, threading, time, uuid, multiprocessing as mp
 from concurrent.futures import BrokenExecutor, ProcessPoolExecutor, as_completed
+from multiprocessing.connection import wait
 from ..backtest import runner as R
 from ..config import digest
+
+
+def _guard():
+    """Dans chaque processus de calcul : s'arrêter si MACROFLOW disparaît, même fermé brutalement. Aucun orphelin."""
+    p = mp.parent_process()
+
+    def watch():
+        wait([p.sentinel])
+        os._exit(1)
+    if p is not None:
+        threading.Thread(target=watch, daemon=True).start()
 
 
 def _spec(s):
@@ -45,26 +57,42 @@ class Jobs:
         self.j: dict[str, dict] = {}
         self.pool = None
         self.lock = threading.Lock()
+        self.closing = False
+        self.seen: dict[str, str] = {}                # état des études archivées, lu une seule fois
 
     def _pool(self):
         if self.pool is None:
-            self.pool = ProcessPoolExecutor(max(1, min(4, (os.cpu_count() or 2) - 1)), mp_context=mp.get_context("spawn"))
+            self.pool = ProcessPoolExecutor(max(1, min(4, (os.cpu_count() or 2) - 1)), mp_context=mp.get_context("spawn"), initializer=_guard)
         return self.pool
 
     def _new(self, kind, title, n):
         i = "J-" + uuid.uuid4().hex[:10]
         self.j[i] = {"id": i, "kind": kind, "title": title, "status": "en cours", "done": 0, "total": n, "created": time.time(), "results": [], "error": None}
+        self.common.job_put(i, kind, self.j[i])       # trace gardée même si le programme est coupé avant la fin
         return self.j[i]
 
     def get(self, i):
         """Copie figée : le calcul en cours peut continuer d'écrire dans l'original pendant l'envoi."""
         j = self.j.get(i)
-        return {k: list(v) if isinstance(v, list) else v for k, v in dict(j).items()} if j else self.common.job(i)
+        if j is None and (j := self.common.job(i)):
+            if j["status"] == "en cours":             # absente de la mémoire : le programme s'est arrêté avant la fin
+                return {**j, "status": "interrompu", "error": "MACROFLOW a été arrêté pendant ce calcul. Relancez l'étude."}
+            if j.get("test") == "en cours":           # test final déjà ouvert : même réglage, même période, le calcul reprend
+                with self.lock:
+                    if i not in self.j:
+                        self.j[i] = j
+                        self._final(i, j)
+                j = self.j[i]
+        return {k: list(v) if isinstance(v, list) else v for k, v in dict(j).items()} if j else None
 
     def list(self):
         mem = [{k: v[k] for k in ("id", "kind", "title", "status", "done", "total", "created")} for v in list(self.j.values())]
         ids = {m["id"] for m in mem}
-        return sorted(mem + [{**x, "title": x["kind"], "status": "archivé"} for x in self.common.jobs() if x["id"] not in ids], key=lambda x: -x["created"])[:40]
+        old = [x for x in self.common.jobs() if x["id"] not in ids]
+        for x in old:
+            if x["id"] not in self.seen:
+                self.seen[x["id"]] = {"en cours": "interrompu", "échec": "échec"}.get(self.common.job_status(x["id"]), "archivé")
+        return sorted(mem + [{**x, "title": x["kind"], "status": self.seen[x["id"]]} for x in old], key=lambda x: -x["created"])[:40]
 
     def _bg(self, job, fn):
         def go():
@@ -72,12 +100,15 @@ class Jobs:
                 fn()
                 job["status"] = "terminé"
             except Exception as ex:
+                if self.closing:                      # arrêt demandé : l'étude restera « interrompue »
+                    return
                 import traceback; traceback.print_exc()
                 if isinstance(ex, BrokenExecutor):
                     self.pool = None                  # un processus interrompu ne condamne pas les études suivantes
                 job["status"], job["error"] = "échec", f"{type(ex).__name__} : {ex}"
             job["seconds"] = round(time.time() - job["created"], 1)
-            self.common.job_put(job["id"], job["kind"], job)
+            if not self.closing:
+                self.common.job_put(job["id"], job["kind"], job)
         threading.Thread(target=go, daemon=True).start()
         return job["id"]
 
@@ -155,17 +186,22 @@ class Jobs:
             job["split"]["sealed"], job["test_opened_at"], job["test"] = False, time.time(), "en cours"
             self.j[i] = job
             self.common.job_put(i, job["kind"], job)  # enregistrée avant le calcul : un arrêt du serveur ne referme pas le test
+            self._final(i, job)
+        return job
 
+    def _final(self, i, job):
         def go():
             try:
                 r = self._pool().submit(_spec, dict(job["base"], label="Test final · " + job["selected"]["label"], doc=R.with_values(job["base"]["doc"], **job["selected"]["grid"]), **job["test_period"])).result()
                 r.pop("signal_list", None)
                 job["test"] = r
             except Exception as ex:
+                if self.closing:                      # reprise à la prochaine consultation
+                    return
                 job["test"] = f"échec : {type(ex).__name__}"
-            self.common.job_put(i, job["kind"], job)
+            if not self.closing:
+                self.common.job_put(i, job["kind"], job)
         threading.Thread(target=go, daemon=True).start()
-        return job
 
     def optimize(self, base):
         days = self._days(base)
@@ -241,5 +277,10 @@ class Jobs:
         return self._bg(job, go)
 
     def close(self):
+        """Arrêt immédiat, sans attendre les calculs en cours ni laisser de processus derrière."""
+        self.closing = True
         if self.pool:
+            P = list((getattr(self.pool, "_processes", None) or {}).values())
             self.pool.shutdown(wait=False, cancel_futures=True)
+            for p in P:
+                p.terminate()

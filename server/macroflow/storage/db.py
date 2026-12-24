@@ -205,5 +205,9 @@ class CommonDB(DB):
         r = self.q("SELECT data FROM jobs WHERE id=?", i)
         return json.loads(r[0][0]) if r else None
 
+    def job_status(self, i):
+        r = self.q("SELECT json_extract(data,'$.status') FROM jobs WHERE id=?", i)
+        return r[0][0] if r else None
+
     def jobs(self, limit=40):
         return [dict(zip(("id", "kind", "created"), r)) for r in self.q("SELECT id,kind,created FROM jobs ORDER BY created DESC LIMIT ?", limit)]

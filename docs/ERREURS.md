@@ -29,6 +29,7 @@
 | « Aucune chaîne d'options pour cet actif » | GEX demandé sans données | Chargez l'exemple fictif ou importez une chaîne |
 | « Arrêt d'urgence actif » | Commande utilisée ou incohérence détectée | Ouvrez **Ordres et journal**, vérifiez les positions, puis réconciliez pour réarmer |
 | « Sortie en attente de prix fiable » | Aucune cotation fraîche | La position reste visible et protégée. La sortie part à la prochaine cotation |
+| Étude « interrompu » | MACROFLOW a été fermé pendant le calcul | Relancez l'étude. Un test final déjà ouvert reprend tout seul, avec le même réglage |
 | « Coûts supposés » sur une étude | Frais et marge encore fictifs | Saisissez les vôtres dans l'atelier, famille **Exécution**, puis passez « Frais et marge vérifiés » à Oui |
 | « Aucune séance dans cette période » | Dates hors des séances disponibles | La plage disponible est affichée sous les dates |
 | « Position non soldée : test incomplet » | Le fichier s'arrête avant la sortie | Ajoutez la fin de séance au jeu |

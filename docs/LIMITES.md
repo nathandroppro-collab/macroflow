@@ -65,6 +65,8 @@ Caractéristiques des contrats : MES, MNQ et MGC (10 onces, 0,10 = 1 USD) retrou
 | Le guide partait de l'heure de l'ancien scénario | Corrigé, chaque bouton du guide est testé dans un navigateur |
 | Neuf appels au BLS par synchronisation, quota vite atteint | Une seule requête pour toutes les séries |
 | Laboratoire sans choix des actifs, de la version ni des dates sur données fictives | Sélecteurs ajoutés, trouvés manquants à la relecture du cahier des charges |
+| Fermer MACROFLOW pendant une étude : arrêt en plus de 10 s, ou quatre processus de calcul oubliés après une fermeture brutale | Arrêt en moins d'une seconde, aucun processus orphelin, étude marquée « interrompu ». Trouvé en observant la machine, testé depuis |
+| Deux copies de MACROFLOW sur le même PC : la seconde pouvait se croire déjà lancée | Chaque copie vérifie que le serveur qui répond est bien le sien |
 | Vue « 5 ans » avec deux années de taux seulement | Six années synchronisées |
 | Calendrier et positions coupés à droite en 1366 px | Colonnes regroupées, tout tient |
 | Messages d'import techniques en anglais | Messages français avec le champ, la valeur et le format attendu |

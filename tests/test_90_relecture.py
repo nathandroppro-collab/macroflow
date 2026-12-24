@@ -305,3 +305,65 @@ def test_deux_copies_sur_le_meme_poste(tmp_path):
         f.write_text("illisible"); assert running(f) is None and running(tmp_path / "absent") is None
     finally:
         s.shutdown()
+
+
+def test_arret_pendant_une_etude(tmp_path):
+    """Fermeture brutale puis arrêt propre pendant un calcul : aucun processus orphelin, étude marquée « interrompu », réponse rapide."""
+    import os, socket, subprocess, sys, time, urllib.request
+    from pathlib import Path
+    import psutil
+    root = Path(__file__).resolve().parents[1]
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+
+    def call(path, body=None):
+        q = urllib.request.Request(f"http://127.0.0.1:{port}{path}", None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
+        return json.loads(urllib.request.urlopen(q, timeout=20).read())
+
+    def start():
+        p = subprocess.Popen([sys.executable, "-m", "macroflow", "--no-browser", "--port", str(port)], env={**os.environ, "MACROFLOW_VAR": str(tmp_path), "PYTHONPATH": str(root / "server")}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        until(lambda: call("/health"), 60)
+        return p
+
+    def until(f, s):
+        for _ in range(int(s * 10)):
+            try:
+                if r := f():
+                    return r
+            except OSError:
+                pass
+            time.sleep(.1)
+        raise AssertionError("attente dépassée")
+
+    def study(p):
+        i = call("/backtests", {"plan": "exits", "sessions": 60})["id"]
+        me = lambda: [c for c in psutil.Process(p.pid).children(recursive=True) if "spawn_main" in " ".join(c.cmdline())]
+        return i, until(lambda: len(me()) >= 2 and me(), 40)
+    p = start(); i, kids = study(p); psutil.Process(p.pid).children(recursive=True) and [c.kill() for c in psutil.Process(p.pid).children() if "macroflow" in " ".join(c.cmdline())]; p.kill(); p.wait(10)
+    until(lambda: not any(c.is_running() and c.status() != psutil.STATUS_ZOMBIE for c in kids), 15)
+    p = start(); assert {x["id"]: x["status"] for x in call("/backtests")}[i] == "interrompu" and "Relancez" in call(f"/backtests/{i}")["error"]
+    j, kids = study(p); t = time.time(); call("/shutdown", {}); p.wait(12); assert time.time() - t < 12
+    until(lambda: not any(c.is_running() and c.status() != psutil.STATUS_ZOMBIE for c in kids), 10)
+
+
+def test_test_final_repris_apres_un_arret(tmp_path, monkeypatch):
+    """Un test final ouvert puis coupé reprend avec le même réglage : il ne reste ni bloqué « en cours », ni rouvrable à un autre choix."""
+    from macroflow.api.jobs import Jobs
+    from macroflow.storage.db import CommonDB
+    db = CommonDB(tmp_path / "c.sqlite"); db.job_put("J-1", "optimize", {"id": "J-1", "kind": "optimize", "title": "x", "status": "terminé", "done": 1, "total": 1, "created": 1.0, "split": {"sealed": False}, "test": "en cours", "selected": {"label": "a", "grid": {}}})
+    seen = []; monkeypatch.setattr(Jobs, "_final", lambda s, i, job: seen.append(i)); J = Jobs(db)
+    assert J.get("J-1")["test"] == "en cours" and J.get("J-1") and seen == ["J-1"]
+    with pytest.raises(ValueError, match="déjà été ouvert"):
+        J.open_test("J-1")
+    assert J.list()[0]["status"] == "terminé" and J.get("absent") is None
+    db.job_put("J-2", "single", {"id": "J-2", "kind": "single", "title": "y", "status": "terminé"}); assert Jobs(db).list()[0]["status"] == "archivé"
+
+
+def test_bande_des_transactions_bornee(client):
+    """La lecture des transactions reste courte même après des millions d'échanges : elle ne retarde pas le moteur."""
+    client.get("/state"); st = client.app.state.hub.rt("demo").eng.states["MES"]
+    old, st.tlog = st.tlog, [(1, 100, 1, 1)] * 400_000 + [(2, 100, 500, 1)] + [(3, 100, 1, -1)] * 60_000
+    try:
+        assert client.get("/tape?inst=MES&least=400").json()["rows"] == [] and len(client.get("/tape?inst=MES").json()["rows"]) == 120
+    finally:
+        st.tlog = old
