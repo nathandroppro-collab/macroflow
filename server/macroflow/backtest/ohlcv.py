@@ -1,7 +1,7 @@
 """Variante OHLCV simplifiée, identifiée comme telle : aucun flux d'ordres, exécution à la barre suivante.
 
 Si stop et objectif se trouvent dans la même barre, le scénario défavorable est retenu et le trade
-est marqué ambigu. Peu représentatif du scalping.
+est marqué ambigu, comme un stop touché dans la barre même de l'entrée. Peu représentatif du scalping.
 """
 from __future__ import annotations
 from ..risk.manager import unit_risk_cents
@@ -41,6 +41,8 @@ def simulate(bars_by_day: list[list[dict]], spec, cfg, tp_r=1.0, max_bars=8) -> 
                 r = resolve_bar(pos["s"], pos["stop"], pos["tp"], b["o"] if i > pos["i"] else pos["px"], b["h"], b["l"])
                 if r is None and (i - pos["i"] >= max_bars or i == len(bars) - 1):
                     r = (b["c"], "durée ou fin de séance", False)
+                if r and i == pos["i"] and r[1] == "stop":
+                    r = (r[0], r[1], True)                     # stop touché dans la barre d'entrée : avant ou après l'exécution, nul ne le sait
                 if r:
                     px = r[0] - (pos["s"] * cfg.slippage if r[1] != "objectif" else 0)
                     amb += r[2]

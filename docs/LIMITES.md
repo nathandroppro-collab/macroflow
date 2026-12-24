@@ -35,10 +35,13 @@ Stratégie A, réglages initiaux, 45 séances fictives à graine fixe, quatre co
 | Réserve fédérale, politique monétaire et discours | reçus et décodés |
 | BLS, API v1 | **reçue le 24/12/2026** : neuf séries, 633 valeurs, en une seule requête. Auparavant, un appel par série épuisait le quota de l'adresse partagée (une série sur neuf reçue le 23/12) |
 | Réserve fédérale, fichiers XML H.15, G.17 et H.10 | téléchargés à la main et importés le 24/12/2026 : sept séries, valeurs jusqu'au 22/12/2026. Le site annonce ce téléchargement comme manuel, donc MACROFLOW ne l'automatise pas |
+| Fed de New York, fourchette cible et taux effectif | **reçus le 24/12/2026** sans clé : 1 498 jours depuis janvier 2021. Fourchette de 4,00 à 4,25 % en vigueur depuis le 10/12/2026, taux effectif 4,14 % |
+| BCE, taux de dépôt et communiqués ; Banque d'Angleterre, actualités | **reçus le 24/12/2026** : 2 184 jours, 15 et 50 messages. Taux de dépôt 2,75 %. La réponse chiffrée de la BCE peut prendre plus de dix secondes |
+| Banque du Japon | non essayée : son site n'était pas joignable depuis l'environnement de développement. Son calendrier s'importe en CSV ou ICS |
 | BLS, flux RSS et calendrier ICS | **refusés** le 24/12/2026 (HTTP 403) : le site du BLS bloque les programmes qui n'indiquent aucun contact. MACROFLOW n'en transmet aucun par défaut et n'essaie pas de contourner ce refus. Décodeurs testés sur des exemples locaux |
 | BEA, fichiers complets mensuel et trimestriel, tableaux 1.1.1 et 2.8.4 en CSV | téléchargés sur leur site et importés le 24/12/2026 : PCE jusqu'en novembre 2026, PIB du 3e trimestre à +4,3 %. Les deux formats donnent les mêmes valeurs. Leur site interdit la collecte automatique de ces fichiers : l'import reste manuel |
 
-Contrôle croisé du 22/12/2026 : le rendement à 10 ans vaut 5,02 % dans le flux du Trésor comme dans le fichier H.15 de la Réserve fédérale.
+Contrôles croisés : le rendement à 10 ans du 22/12/2026 vaut 5,02 % dans le flux du Trésor comme dans le fichier H.15 de la Réserve fédérale. Le taux effectif des Fed Funds est identique dans le flux de la Fed de New York et dans ce même fichier, sur les 1 498 jours communs.
 
 Particularité relevée : le fichier H.10 déclare l'indice dollar en base janvier 1997, alors que ses valeurs moyennes valent 100 en janvier 2006. MACROFLOW affiche la base vérifiée sur les données.
 
@@ -70,6 +73,14 @@ Caractéristiques des contrats : MES, MNQ et MGC (10 onces, 0,10 = 1 USD) retrou
 | Deux copies de MACROFLOW sur le même PC : la seconde pouvait se croire déjà lancée | Chaque copie vérifie que le serveur qui répond est bien le sien |
 | Vue « 5 ans » avec deux années de taux seulement | Six années synchronisées |
 | Calendrier et positions coupés à droite en 1366 px | Colonnes regroupées, tout tient |
+| Étude isolée des sorties : la perte journalière pouvait encore couper un trade ou annuler une entrée. Sans effet sur les études déjà publiées, dont les entrées étaient identiques | Ces limites ne s'appliquent plus à l'étude isolée. Test dédié |
+| Perte journalière franchie par la clôture d'un trade : un ordre en attente sur un autre actif survivait jusqu'à la minute suivante | Contrôle immédiat à chaque clôture |
+| Spread élargi ou cotation figée pendant l'attente d'une entrée : l'ordre restait armé | Tout contrôle obligatoire perdu annule l'intention |
+| Capacité quotidienne calculée avec un double comptage du latent | Pire cas compté depuis le prix actuel |
+| Un trou dans un historique importé bloquait les entrées jusqu'à la fin du jeu, et une minute incomplète faussait la moyenne du RVOL | Blocage limité à la séance, minute écartée des références |
+| Compte rendu du FOMC pris pour une décision de taux | Trois annonces distinctes : décision, conférence, compte rendu |
+| « Seuils par actif ou communs » comparait aussi des coûts différents | Coûts et séances identiques dans les deux variantes |
+| Annonce connue à la date seulement : ignorée par la simulation continue | Actif suspendu ce jour-là, jusqu'à vérification |
 | Messages d'import techniques en anglais | Messages français avec le champ, la valeur et le format attendu |
 
 ## Hypothèses à garder en tête

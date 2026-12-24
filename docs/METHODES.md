@@ -9,6 +9,8 @@ Toutes les formules du moteur, leurs conventions et leurs limites. Les noms entr
 - Une minute est close 100 ms après sa fin, pour laisser arriver les messages horodatés avant elle. Une transaction plus tardive est comptée comme anomalie. Elle ne modifie aucune décision passée.
 - À heure de réception égale, l'ordre est : cotation, transaction, commande de flux, bougie importée. À égalité parfaite : l'actif, l'heure de l'événement, puis le numéro de séquence.
 - Un seul moteur traite démo, replay, backtest et simulation continue. Il ne reçoit que des événements déjà arrivés.
+- **Trou.** Un numéro de séquence absent bloque les nouvelles entrées. Le blocage cesse quand tous les messages manquants sont arrivés, après une resynchronisation, ou à la séance suivante. Une minute dont il manque une partie garde ses mesures passées, mais son RVOL vaut N/D, et le RVOL cumulé vaut N/D jusqu'à la fin de la séance.
+- **Silence.** Un actif sans message depuis 5 s est « calme » si un autre reçoit encore, sinon c'est la source qui est muette. Les deux bloquent les entrées, avec un motif différent.
 
 **Niveaux de qualité**
 
@@ -32,10 +34,12 @@ Le volume inconnu entre dans le volume total et le VWAP, jamais dans le delta. D
 **Footprint.** Ventes au bid à gauche, achats à l'ask à droite. Déséquilibre acheteur : achats au prix p divisés par ventes à la rangée juste en dessous ≥ 3. Vendeur : l'inverse avec la rangée au-dessus. Dénominateurs nuls et bords de grille ignorés. Empilement : trois rangées de suite. Absorption possible : delta relatif opposé d'au moins 0,25, volume classé au-dessus du 80e percentile des 30 barres précédentes, clôture dans le tiers opposé, près d'un niveau connu. Confirmée seulement par la clôture suivante.
 *Épuisement possible :* à la rangée la plus haute d'une barre close, achats agressifs inférieurs ou égaux à 25 % (`exhaust_pct`) de la moyenne des trois rangées juste en dessous, et clôture sous cette rangée. Symétrique au creux avec les ventes. Cette lecture est une information : elle n'entre ni dans le score, ni dans les règles d'entrée.
 
-**RVOL.** Volume du créneau divisé par la moyenne du même créneau sur 20 séances antérieures du même contrat, 10 au minimum. Séances écourtées exclues. La version cumulée compare les cumuls au même instant.
+**RVOL.** Volume du créneau divisé par la moyenne du même créneau sur 20 séances antérieures du même contrat, 10 au minimum. Séances écourtées exclues. La version cumulée compare les cumuls au même instant. Un créneau incomplet sort de la moyenne, et la séance sort des cumuls à partir de lui.
 
 **ATR.** `TR = max(haut − bas, |haut − clôture préc.|, |bas − clôture préc.|)`. Départ par la moyenne des 14 premiers TR, puis lissage de Wilder. Le lissage continue d'une séance à l'autre sur le même contrat : l'écart d'ouverture compte dans le premier TR. Une minute sans transaction et une barre tronquée en fin de séance n'entrent pas dans l'ATR. Après un changement d'échéance, l'historique propre au nouveau contrat est utilisé ; sinon l'actif attend le préchauffage.
 *Écarts avec d'autres plateformes :* beaucoup utilisent une moyenne simple, ou les heures de nuit.
+
+**Double calcul.** `tests/test_92_double_calcul.py` recalcule ces indicateurs et les scores depuis les transactions brutes, par une écriture séparée qui n'emploie aucune fonction du moteur. Les deux résultats sont identiques sur trois actifs, deux horizons et sept heures.
 
 ## Scores techniques sur 100
 
@@ -74,7 +78,7 @@ Le bac à sable applique une hypothèse manuelle à une copie de la chaîne. Rie
 
 ## Stratégies
 
-**A, retour sur le VWAP (active).** Pente et clôtures 5 et 15 min du bon côté ; niveau de la veille à moins de 0,50 ATR 5 min du VWAP ; retour dans la zone `V ± T`, avec `T = max(2 ticks, 0,15 × ATR5)` ; confirmation en trois minutes au plus : clôture, sens de la barre, D3, RVOL et Footprint. Ordre stop un tick au-delà de la barre, valable deux minutes.
+**A, retour sur le VWAP (active).** Pente et clôtures 5 et 15 min du bon côté ; niveau de la veille à moins de 0,50 ATR 5 min du VWAP (borne exclue) ; retour dans la zone `V ± T`, avec `T = max(2 ticks, 0,15 × ATR5)` ; confirmation en trois minutes au plus : clôture, sens de la barre, D3, RVOL et Footprint. Ordre stop un tick au-delà de la barre, valable deux minutes. Pendant cette attente, tout contrôle obligatoire perdu (spread, cotation, flux, annonce, limite) annule l'ordre, qui ne revient jamais.
 
 **B, cassure et nouveau test (désactivée).** Plage des 15 premières minutes, clôture 5 min au-delà avec RVOL ≥ 1,50, retour sur le niveau dans les cinq minutes, puis mêmes confirmations que A. Un essai par niveau et par séance.
 
@@ -94,7 +98,7 @@ R est la distance entre prix moyen et stop initial. Le R net divise le résultat
 
 ## Risque
 
-`Risque par contrat = (distance + glissements) × valeur du tick + frais aller-retour`. `Quantité = min(budget ÷ risque unitaire, plafond, marge)`, arrondie vers le bas. Le budget est le plus petit de trois montants : par trade, risque global restant, perte journalière restante, réservations déduites. MES et MNQ partagent un seul emplacement. Journée de risque de minuit à minuit, heure de New York.
+`Risque par contrat = (distance + glissements) × valeur du tick + frais aller-retour`. `Quantité = min(budget ÷ risque unitaire, plafond, marge)`, arrondie vers le bas. Le budget est le plus petit de trois montants : par trade, risque global restant, perte journalière restante, réservations déduites. La perte journalière restante suppose que tous les stops sont touchés depuis le prix actuel : le latent n'est compté qu'une fois. MES et MNQ partagent un seul emplacement. Journée de risque de minuit à minuit, heure de New York. La limite est contrôlée à chaque prix et à chaque clôture de trade. L'étude isolée des sorties l'ignore, pour garder les mêmes entrées dans les trois styles.
 
 Deux signaux simultanés : le coût aller-retour le plus faible par rapport au risque l'emporte, puis l'ordre MES, MNQ, MGC.
 
@@ -105,7 +109,7 @@ Deux signaux simultanés : le coût aller-retour le plus faible par rapport au r
 - Limite passive : une transaction doit **dépasser** le prix, et la quantité est limitée à cette transaction. La file d'attente réelle n'est pas connue : c'est une estimation prudente.
 - Sans cotation de moins de 2 secondes : aucune exécution, « Sortie en attente de prix fiable ».
 - États d'un ordre : soumis, accepté, déclenché, partiel, exécuté, annulé, expiré, rejeté.
-- Variante OHLCV : exécution possible dès la barre suivante. Stop et objectif dans la même barre : scénario défavorable retenu, trade marqué ambigu. Peu représentatif du scalping.
+- Variante OHLCV : exécution possible dès la barre suivante. Stop et objectif dans la même barre : scénario défavorable retenu, trade marqué ambigu. Un stop touché dans la barre même de l'entrée est aussi ambigu. Peu représentatif du scalping.
 
 Chaque exécution porte un identifiant unique, `ordre:Fn`, rattaché à son ordre, à son signal et à son trade. Les transactions du marché, les ordres du bot et ses exécutions s'affichent dans trois vues séparées.
 
@@ -119,13 +123,17 @@ Frais de 1 USD par côté et marge de 3 000 USD par contrat sont des hypothèses
 
 Le consensus retenu est le dernier reçu avant la publication et avant la réception du chiffre. `Surprise = première valeur − consensus`, figée. Une révision ne la change pas. Standardisation facultative sur 12 à 24 surprises antérieures.
 
-Suspension : CPI, Core PCE et emploi de T−10 à 10 minutes après réception ; FOMC de T−15 à 20 minutes après réception, ou 15 minutes après la fin confirmée de la conférence ; autres annonces élevées de T−5 à T+5. Un retard, un programme incertain ou une fin de conférence inconnue maintient la suspension.
+Suspension : CPI, Core PCE et emploi de T−10 à 10 minutes après réception ; FOMC de T−15 à 20 minutes après réception, ou 15 minutes après la fin confirmée de la conférence ; autres annonces élevées de T−5 à T+5. Un retard, un programme incertain ou une fin de conférence inconnue maintient la suspension. Décision, conférence de presse et compte rendu du FOMC sont trois annonces distinctes.
+
+Précision de l'horaire : « approximatif » ajoute une marge de 15 minutes de chaque côté (`macro_approx`) ; « jour » suspend toute la journée, jusqu'à la réception ou une levée manuelle motivée. Si l'heure officielle de publication manque, le consensus retenu est celui d'avant l'horaire prévu, et l'incertitude est affichée.
 
 Liste personnelle : `macro_add` fait d'une annonce secondaire une annonce élevée, `macro_skip` retire une annonce du filtre, globalement ou pour un seul actif. Les marges avant et après se règlent aussi par actif. Le calendrier affiche la suspension propre à MES, MNQ et MGC.
 
 Étude de l'apport du filtre : sans filtre, calendrier seul, strict, clôture préventive, réception retardée de 3 minutes (l'heure officielle ne bouge pas) et publication retardée de 2 minutes (les deux glissent). Aucun chiffre n'est connu du bot avant sa réception.
 
 Séries économiques : un indice peut s'afficher en variation mensuelle ou annuelle, en %. Un taux, comme le chômage, varie en **points**. Une série trimestrielle n'a pas de variation mensuelle : elle reste à son niveau. Un trimestre est daté de son premier mois. Deux bases d'indice différentes ne sont jamais raccordées.
+
+Fourchette cible des Fed Funds : publiée chaque jour ouvré par la Fed de New York avec le taux effectif de la veille. Les quinze derniers jours sont relus à chaque synchronisation, pour recevoir une éventuelle correction. Une fourchette incohérente fait refuser toute la réponse.
 
 Résumé du matin : il lit le calendrier public, les dernières valeurs, les révisions des 35 derniers jours et les messages officiels des trois derniers jours. Ce qui n'a pas été reçu est nommé, jamais supposé.
 

@@ -89,7 +89,10 @@ def components(st, h: int) -> dict:
     else:
         up, dn = all(x > L["vah"] for x in cl), all(x < L["val"] for x in cl)
         out["P"] = 1.0 if up else -1.0 if dn else .5 * clip((m.c - L["poc_mid"]) / max(L["vah"] - L["val"], 1))
+        W = s.minutes[-2:] if h == 5 else f
+        hi, lo, end = max(x.h for x in W), min(x.l for x in W), cl[-1]
         out["hold"] = "au-dessus de la VAH" if up else "sous la VAL" if dn else "aucun maintien hors zone"
+        out["reject"] = "de la VAH" if hi > L["vah"] >= end else "de la VAL" if lo < L["val"] <= end else "aucun"
     # Flux
     if h == 5:
         d = m.d3
@@ -115,7 +118,9 @@ def components(st, h: int) -> dict:
     rv, thr = (m.rvol, c.rvol_min) if h == 5 else (m.rvol_cum, c.rvol_cum_min)
     out["rvol"] = rv
     if rv is None:
-        miss(f"RVOL : {len(st.ref_days)} séances comparables sur 10 minimum")
+        hole = s.minutes[s.hole] if s.hole is not None else None
+        n = sum(x is not None for x in (st.ref_v if h == 5 else st.ref_c)[m.slot]) if m.slot < len(st.ref_v) else 0
+        miss("RVOL : messages manquants dans la dernière minute" if h == 5 and m.partial else f"RVOL cumulé : séance incomplète depuis {hm(hole.start)}, messages manquants" if h == 30 and hole else f"RVOL : {n} séances comparables sur 10 minimum")
     else:
         out["act"] = clip(rv / thr, .5, 1.5)
     if out["missing"]:
@@ -159,17 +164,17 @@ def _cards(st, h, k, now) -> list[dict]:
     wk, wks = st.week_vwap()
     mt = [M("VWAP de séance", P(m.vwap), P(pm.vwap) if pm else None, sp.unit, te, "somme(prix x quantité) / somme(quantité)", note="Approché par HLC3" if s.approx else ""),
           M("Pente S", r2(S, 3), r2(pb5.S, 3) if pb5 else None, "ATR 5 min / 3 barres", b5.end if b5 else None, f"tendance si |S| >= {fr(c.slope_min)} ; plate si |S| <= {fr(c.slope_flat)}", "slope_min"),
-          M("Distance au VWAP", P(dist), P(pm.c - pm.vwap) if pm and pm.vwap else None, "points", te), M("Distance", r2(dist, 1), None, "ticks", te),
-          M("Distance", r2(100 * dist / m.vwap, 3) if dist is not None else None, None, "%", te),
+          M("Distance au VWAP", P(dist), P(pm.c - pm.vwap) if pm and pm.vwap else None, "points", te), M("Distance", r2(dist, 1), r2(pm.c - pm.vwap, 1) if pm and pm.vwap else None, "ticks", te),
+          M("Distance", r2(100 * dist / m.vwap, 3) if dist is not None else None, r2(100 * (pm.c - pm.vwap) / pm.vwap, 3) if pm and pm.vwap else None, "%", te),
           M("z-score", r2(z1), r2((pm.c - pm.vwap) / pm.sigma) if pm and pm.sigma else None, "sigma", te, "Une extension n'annonce aucun retournement mécanique."),
           M("Sigma", P(m.sigma), P(pm.sigma) if pm else None, "points", te, "écart-type pondéré autour du VWAP"),
-          M("Volume cumulé", m.W, pm.W if pm else None, "contrats", te), M("VWAP hebdomadaire", P(wk), None, sp.unit, te)]
+          M("Volume cumulé", m.W, pm.W if pm else None, "contrats", te), M("VWAP hebdomadaire", P(wk), P(st.week_vwap(pm)[0]) if pm else None, sp.unit, te)]
     for i, q in enumerate((c.band_1, c.band_2, c.band_3), 1):
         if m.sigma is not None and m.vwap is not None:
             mt.append(M(f"Bande ±{fr(q, 1)}", f"{fr(P(m.vwap - q * m.sigma))} / {fr(P(m.vwap + q * m.sigma))}", None, "", te, param=f"band_{i}"))
     for i in (1, 2):
         a = st.anchor_time(i)
-        mt.append(M(f"VWAP ancré {i}", P(st.anchored(a)[0]) if a else "désactivé", None, sp.unit if a else "", a, param=f"anchor_{i}"))
+        mt.append(M(f"VWAP ancré {i}", P(st.anchored(a)[0]) if a else "désactivé", P(st.anchored(a, 1)[0]) if a else None, sp.unit if a else "", a, param=f"anchor_{i}"))
     cr = [x for a, x in zip(ms[-31:], ms[-30:]) if a.vwap and x.vwap and (a.c - a.vwap) * (x.c - x.vwap) < 0]
     mt.append(M("Franchissements du VWAP (30 min)", len(cr), None, "", cr[-1].end if cr else None, note="dernier à " + hm(cr[-1].end) if cr else ""))
     vz = k["V"]
@@ -180,15 +185,18 @@ def _cards(st, h, k, now) -> list[dict]:
     L, D, pv = k.get("levels"), (st._levels(s.px) if s.px else None), st.prev_levels
     pos = None if not L else "au-dessus de la zone de valeur" if m.c > L["vah"] else "sous la zone de valeur" if m.c < L["val"] else "dans la zone de valeur"
     mt = [M("Profil de référence", k.get("levels_src", "N/D"))]
-    for nm, x, tt in (("Référence", L, te), ("Veille", pv, st.sessions[-1].w.end if st.sessions else None), ("En formation", D, te), (f"Composite {c.composite_sessions} séances", st.comp_levels, st.sessions[-1].w.end if st.sessions else None)):
+    ago = lambda n: st._levels(st.dev_px(n)) if len(ms) > n else None
+    old, old5 = st.past_levels()
+    for nm, x, y, tt in (("Référence", L, ago(3) if h == 5 else old, te), ("Veille", pv, old, st.sessions[-1].w.end if st.sessions else None), ("En formation", D, ago(1), te), (f"Composite {c.composite_sessions} séances", st.comp_levels, old5, st.sessions[-1].w.end if st.sessions else None)):
         if x:
-            mt += [M(f"{nm} · POC", P(x["poc_mid"]), None, sp.unit, tt, note=f"rangée {fr(P(x['poc']))} à {fr(P(x['poc_hi']))}"), M(f"{nm} · VAH", P(x["vah"]), None, sp.unit, tt), M(f"{nm} · VAL", P(x["val"]), None, sp.unit, tt)]
+            y = y or {}
+            mt += [M(f"{nm} · POC", P(x["poc_mid"]), P(y.get("poc_mid")), sp.unit, tt, note=f"rangée {fr(P(x['poc']))} à {fr(P(x['poc_hi']))}"), M(f"{nm} · VAH", P(x["vah"]), P(y.get("vah")), sp.unit, tt), M(f"{nm} · VAL", P(x["val"]), P(y.get("val")), sp.unit, tt)]
     mt += [M("Zone de valeur", c.value_area_pct, None, "% du volume", None, param="value_area_pct"), M("Taille des rangées", c.profile_row_ticks, None, "ticks", None, param="profile_row_ticks")]
     nz = None
     if L:
         nk, nd = min(((q, L[q] - m.c) for q in ("poc_mid", "vah", "val")), key=lambda x: abs(x[1]))
         nz = {"poc_mid": "POC", "vah": "VAH", "val": "VAL"}[nk]
-        mt += [M("Niveau le plus proche", f"{nz} à {fr(P(nd))} point(s)", None, "", te), M("Maintien", k.get("hold", "N/D"), None, "", te, "deux clôtures strictement au-delà de la borne")]
+        mt += [M("Niveau le plus proche", f"{nz} à {fr(P(nd))} point(s)", None, "", te), M("Maintien", k.get("hold", "N/D"), None, "", te, "deux clôtures strictement au-delà de la borne"), M("Rejet", k.get("reject", "N/D"), None, "", te, "borne franchie pendant la barre, clôture revenue dans la zone")]
     if c.nodes_enabled:
         hv, lv = I.nodes(s.px, c.profile_row_ticks)
         mt += [M("HVN", ", ".join(fr(P(x)) for x in hv) or "aucun", param="nodes_enabled"), M("LVN", ", ".join(fr(P(x)) for x in lv) or "aucun", param="nodes_enabled")]
@@ -212,12 +220,14 @@ def _cards(st, h, k, now) -> list[dict]:
     win = ms[-z["fp"]:]
     kk = c.fp_row_ticks
     nb, ns = sum(len(x.stk_b) for x in win), sum(len(x.stk_s) for x in win)
+    w0 = ms[-z["fp"] - 1:-1]
+    nb0, ns0 = (sum(len(getattr(x, q)) for x in w0) if w0 else None for q in ("stk_b", "stk_s"))
     rows = I.fp_rows(m.px, kk) if m.buy is not None else {}
     poc = max(rows, key=lambda r: (sum(rows[r]), -r)) if rows else None
     exc = sum(1 for r, v in rows.items() if not (rows.get(r - kk) and rows[r - kk][1]))
     lst = [f"{hm(x.start)} {'achat' if q is x.stk_b else 'vente'} {a[2]} rangées {fr(P(a[0]))}-{fr(P(a[1]))}" for x in win for q in (x.stk_b, x.stk_s) for a in q][-4:]
     mt = [M("Rangée", kk, None, "ticks", None, param="fp_row_ticks"), M("Ratio diagonal", c.fp_ratio, None, "x", None, "achats[p] / ventes[p-1]", "fp_ratio"), M("Volume dominant minimal", c.fp_min_dominant, None, "contrats", None, param="fp_min_dominant"),
-          M("Rangées consécutives exigées", c.fp_stack, None, "rangées", None, param="fp_stack"), M(f"Empilements acheteurs ({z['fp']} min)", nb, None, "", te), M(f"Empilements vendeurs ({z['fp']} min)", ns, None, "", te),
+          M("Rangées consécutives exigées", c.fp_stack, None, "rangées", None, param="fp_stack"), M(f"Empilements acheteurs ({z['fp']} min)", nb, nb0, "", te), M(f"Empilements vendeurs ({z['fp']} min)", ns, ns0, "", te),
           M("Détail", " ; ".join(lst) or "aucun empilement"), M("POC de barre", P(poc), None, sp.unit, te), M("Rangées exclues (dénominateur nul ou bord)", exc, None, "rangées", te),
           M("Absorptions possibles", " ; ".join(f"{hm(x.start)} {'achat' if x.ab_cand > 0 else 'vente'}" for x in win if x.ab_cand) or "aucune", None, "", None, "Une absorption non confirmée ne compte pas.", "absorption_delta"),
           M("Absorptions confirmées", " ; ".join(f"{hm(x.start)} {'achat' if x.ab_conf > 0 else 'vente'}" for x in win if x.ab_conf) or "aucune", None, "", None, "clôture suivante au-delà de la barre d'absorption"),
@@ -231,7 +241,7 @@ def _cards(st, h, k, now) -> list[dict]:
     rf = [x for x in ref if x is not None]
     mt = [M("RVOL de la barre", r2(m.rvol), r2(pm.rvol) if pm else None, "x", te, f"seuil {fr(c.rvol_min)}", "rvol_min"), M("RVOL cumulé", r2(m.rvol_cum), r2(pm.rvol_cum) if pm else None, "x", te, f"seuil {fr(c.rvol_cum_min)}", "rvol_cum_min"),
           M("Volume du créneau", m.v, pm.v if pm else None, "contrats", te), M("Moyenne de référence", r2(sum(rf) / len(rf), 1) if rf else None, None, "contrats", te, f"créneau {hm(m.start)} - {hm(te)} New York"),
-          M("Séances de référence", len(rf), None, "séances", None, "minimum 10", "rvol_sessions"), M("Dates", f"{st.ref_days[0]} au {st.ref_days[-1]}" if st.ref_days else "N/D"), M("Séance écourtée", "oui" if s.w.early else "non")]
+          M("Séances de référence", len(rf), None, "séances", None, "minimum 10", "rvol_sessions", note=f"{len(ref) - len(rf)} écartée(s), créneau incomplet" if len(ref) > len(rf) else ""), M("Dates", f"{st.ref_days[0]} au {st.ref_days[-1]}" if st.ref_days else "N/D"), M("Séance écourtée", "oui" if s.w.early else "non")]
     act = k["act"]
     card("rvol", "RVOL", "neutre", f"Activité {'supérieure' if (act or 0) > 1 else 'inférieure ou égale'} au seuil ({fr(k.get('rvol'))} x pour {fr(thr)})", "Module l'intensité, jamais le sens", None, act is not None, mt, f"ACTIVITÉ = clip({fr(k.get('rvol'))} / {fr(thr)} ; 0,5 ; 1,5) = {fr(act, 3)}")
     # 6 ATR

@@ -33,6 +33,7 @@ def test_28_un_clic(client, no_network):
     for r in a["rows"]:
         assert [k["key"] for k in r["indicators"]] == ["vwap", "profile", "cvd", "footprint", "rvol", "atr"] and r["available"] == 6
         assert sum(r["scores"].values()) == 100 and all(1 <= v <= 98 for v in r["scores"].values())
+        assert all(any(m["prev"] is not None and m["delta"] is not None for m in k["metrics"]) for k in r["indicators"])      # précédente valeur comparable et variation, pour chacun des six
         assert r["p0_time"] <= a["t_ref"] and r["end_time"] == r["p0_time"] + r["horizon"] * MIN and all(m["time"] is None or m["time"] <= a["t_ref"] for k in r["indicators"] for m in k["metrics"])
     s = client.get("/state").json()
     assert not s["bot"]["running"] and s["orders"] == b["orders"] == [] and s["equity"] == b["equity"] and client.get("/orders").json() == [] and no_network == []

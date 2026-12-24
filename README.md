@@ -31,7 +31,7 @@ Linux et macOS : `./scripts/macroflow.sh`, avec les mêmes options.
 - **Analyser maintenant** : un clic, trois actifs, 5 et 30 minutes, trois scores sur 100 (hausse, baisse, range), expliqués indicateur par indicateur.
 - **Six indicateurs** : VWAP et ancrages, Volume Profile, CVD, Footprint, RVOL, ATR. Module GEX facultatif, désactivé par défaut.
 - **Bot simulé** : observation, assisté ou automatique ; scalping, day trading ou hybride ; risque commun aux trois actifs.
-- **Macro** : calendrier, surprises, réaction des marchés, suspension des entrées, sources publiques BLS, Fed et Trésor.
+- **Macro** : calendrier, surprises, réaction des marchés, suspension des entrées, sources publiques BLS, Fed, Fed de New York et Trésor ; BCE et Banque d'Angleterre en option.
 - **Replay et laboratoire** : pas à pas, retour arrière exact, comparaison des sorties, coûts, optimisation, test final scellé.
 - **Imports locaux** : CSV, Parquet, ICS, tableaux du BEA et fichiers XML de la Réserve fédérale, fichier lu en continu.
 
@@ -44,9 +44,11 @@ Linux et macOS : `./scripts/macroflow.sh`, avec les mêmes options.
 | [Utiliser MACROFLOW à 0 €](docs/GUIDE_0_EURO.md) | Coûts, hors ligne, sources, limites des données gratuites |
 | [Guide des erreurs](docs/ERREURS.md) | Message, cause, solution |
 | [Méthodes de calcul](docs/METHODES.md) | Formules et conventions |
-| [Paramètres](docs/PARAMETRES.md) | 117 réglages, bornes, aide |
+| [Paramètres](docs/PARAMETRES.md) | 118 réglages, bornes, aide |
 | [Sources](docs/SOURCES.md) et [licences](docs/LICENCES.md) | Droits, quotas, composants |
 | [API locale](docs/API.md) | Requêtes, réponses, exemples réels |
+| [Cahier des charges](docs/CAHIER_DES_CHARGES.md) | Le texte de référence, mot pour mot |
+| [Traçabilité](docs/TRACABILITE.md) | Chaque exigence, où la voir, sa preuve et son état |
 | [Rapport de validation](docs/RAPPORT_VALIDATION.md) | Les 40 assertions et les contrôles supplémentaires |
 | [Rapport de charge](docs/RAPPORT_CHARGE.md) | Latence, débit, mode fluide contre économe |
 | [Limites et résultats négatifs](docs/LIMITES.md) | Ce qui n'est pas prouvé, ce qui a échoué |

@@ -31,6 +31,10 @@
 | « Sortie en attente de prix fiable » | Aucune cotation fraîche | La position reste visible et protégée. La sortie part à la prochaine cotation |
 | Étude « interrompu » | MACROFLOW a été fermé pendant le calcul | Relancez l'étude. Un test final déjà ouvert reprend tout seul, avec le même réglage |
 | « Coûts supposés » sur une étude | Frais et marge encore fictifs | Saisissez les vôtres dans l'atelier, famille **Exécution**, puis passez « Frais et marge vérifiés » à Oui |
+| « Trou de … message(s) » | Des numéros de séquence manquent | Les entrées reprennent quand les messages arrivent, après une resynchronisation, ou à la séance suivante |
+| « RVOL cumulé : séance incomplète » | Une minute de la séance a perdu des messages | Normal : un cumul incomplet ne se compare à rien. L'horizon court reste lisible |
+| « Actif calme » | Cet actif ne reçoit rien, les autres si | Attendez son prochain message |
+| « blocage apparu » sur une intention annulée | Un contrôle obligatoire a été perdu pendant l'attente de l'ordre | Rien : l'ordre est annulé par prudence et ne revient pas |
 | « Aucune séance dans cette période » | Dates hors des séances disponibles | La plage disponible est affichée sous les dates |
 | « Position non soldée : test incomplet » | Le fichier s'arrête avant la sortie | Ajoutez la fin de séance au jeu |
 
@@ -47,6 +51,9 @@
 | « fichier ZIP non reconnu » | Ce n'est pas un fichier XML des pages H.15, G.17 ou H.10 | Reprenez le lien « XML » de la page de la Réserve fédérale, sans décompresser le fichier |
 | « périodes du tableau non reconnues » | Tableau du BEA dont l'en-tête des mois ou des trimestres a changé | Rien n'est importé plutôt que mal daté. Utilisez le fichier complet du BEA |
 | « fichier annuel du BEA » | Fichier `NipaDataA.txt` | Prenez le fichier mensuel (PCE) ou trimestriel (PIB) |
+| « Numérotation continue déclarée, mais aucun numéro… » | La case est cochée sans colonne `sequence` | Associez la colonne, ou décochez la case |
+| « … sauts de numérotation : cette source ne numérote sans doute pas… » | Numéros partagés entre plusieurs contrats ou canaux | Importez sans cette déclaration |
+| « precision … inconnue » | Colonne `precision` d'un calendrier | Écrivez `minute`, `approximatif` ou `jour` |
 | « Jeu de bougies seules » | Niveau C | La stratégie stricte est désactivée. Choisissez la variante OHLCV du laboratoire |
 
 ## Sources macroéconomiques
@@ -57,6 +64,9 @@
 | « Quota local de … requêtes atteint » | MACROFLOW s'arrête avant la limite de la source | Même réponse. Aucune bascule payante n'existe |
 | « Le site du BLS refuse les programmes sans contact identifiable » | Règle du BLS contre les robots anonymes | Importez le calendrier ICS à la main, ou saisissez un contact facultatif dans **Sources et latence** |
 | « l'accès gratuit sans clé n'est plus accordé. Source arrêtée » | La source a répondu 401, 402, 403 ou 451. Un proxy d'entreprise peut aussi causer un 403 | Vérifiez la page de la source, puis **Réactiver**, ou passez par un import |
+| « Source en option : activez-la d'abord » | BCE et Banque d'Angleterre sont éteintes au départ | Cochez **Activer** dans **Sources et latence** |
+| « heure de publication inconnue » | Seule la date de l'annonce est connue | Vérifiez l'heure sur le site officiel, puis **Lever après vérification**, ou attendez la réception |
+| « fourchette incohérente » | Réponse de la Fed de New York contradictoire | Rien n'est enregistré. Réessayez plus tard |
 | Source « HORS LIGNE » | Réseau coupé ou site indisponible | Le reste de l'application continue. L'attente entre deux essais s'allonge |
 
 ## Signaler un problème

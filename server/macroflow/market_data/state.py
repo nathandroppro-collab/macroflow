@@ -15,7 +15,7 @@ TFS = (5, 15, 60)
 
 class Minute:
     __slots__ = ("start", "o", "h", "l", "c", "v", "buy", "sell", "unk", "pv", "p2v", "px", "n", "slot", "vwap", "sigma", "W", "PV", "P2V",
-                 "delta", "D", "cov", "cvd", "imb_b", "imb_s", "stk_b", "stk_s", "ab_cand", "ab_conf", "rvol", "rvol_cum", "vcum", "tradable",
+                 "delta", "D", "cov", "cvd", "imb_b", "imb_s", "stk_b", "stk_s", "ab_cand", "ab_conf", "rvol", "rvol_cum", "vcum", "tradable", "partial",
                  "approx", "empty", "d3", "fp_event", "dh", "dl", "ex_hi", "ex_lo")
 
     def __init__(self, start):
@@ -23,7 +23,7 @@ class Minute:
         self.o = self.h = self.l = self.c = None
         self.v = self.buy = self.sell = self.unk = self.pv = self.p2v = self.n = self.dh = self.dl = 0
         self.px = {}
-        self.approx = self.empty = False
+        self.approx = self.empty = self.partial = False      # partial : des messages de cette minute manquent, son volume est sous-estimé
         self.tradable = True
 
     def add(self, p, q, side):
@@ -58,6 +58,11 @@ class Minute:
         return self.start + MIN
 
 
+def whole(minutes) -> bool:
+    """Fenêtre exploitable pour juger une prévision : aucune minute vide, interrompue ou incomplète."""
+    return all(m.tradable and not m.empty and not m.partial for m in minutes)
+
+
 class TFBar:
     __slots__ = ("tf", "start", "end", "o", "h", "l", "c", "v", "delta", "complete", "tr", "atr", "vwap", "S", "ses", "i", "rvol")
 
@@ -73,6 +78,7 @@ class Session:
         self.closed = False
         self.approx = False
         self.levels = None
+        self.hole = None                      # premier créneau incomplet : au-delà, les cumuls ne sont plus comparables
 
     @property
     def day(self):
@@ -80,10 +86,10 @@ class Session:
 
     def vol_at(self, slot):
         m = self.minutes[slot] if slot < len(self.minutes) else None
-        return None if m is None or not m.tradable and m.empty else m.v
+        return None if m is None or m.partial else m.v
 
     def cvol_at(self, slot):
-        return self.minutes[slot].vcum if slot < len(self.minutes) else None
+        return self.minutes[slot].vcum if slot < len(self.minutes) and (self.hole is None or slot < self.hole) else None
 
 
 class InstrumentState:
@@ -111,6 +117,9 @@ class InstrumentState:
         self.estimated = False                # agresseurs estimés (niveau B)
         self.signed = True
         self.issues: dict[str, int] = {}
+        self.lost: set[int] = set()           # numéros de séquence attendus, jamais reçus
+        self.partial: set[int] = set()        # minutes non closes touchées par un trou
+        self.seq_gap = False                  # blocage dû à un trou de séquence, et non à l'horloge ou à une coupure
         self.ext: list = []                   # minutes hors séance d'étude, lecture seule
         self.event_time = None                # première minute entière après la dernière annonce reçue
 
@@ -224,6 +233,23 @@ class InstrumentState:
     def spread(self):
         return None if self.bid is None else self.ask - self.bid
 
+    def missing(self, a, b, t):
+        """Messages a à b absents, constatés à l'instant t : les minutes touchées sont incomplètes tant qu'ils manquent."""
+        self.lost.update(range(a, min(b, a + 200_000) + 1))
+        self.incomplete(min(max(self.last_evt, self.q_evt or 0) or t, t), t)
+        self.seq_gap = True
+
+    def incomplete(self, a, b):
+        """Marque les minutes de a à b. Une minute déjà close garde les mesures lues à sa clôture, mais ne sert plus de référence."""
+        for m in range(a // MIN * MIN, b // MIN * MIN + 1, MIN):
+            s = self.cur
+            if s is None or self.next_close is None or m >= self.next_close:
+                self.partial.add(m)
+            elif m >= s.w.start:
+                i = (m - s.w.start) // MIN
+                s.minutes[i].partial = True
+                s.hole = i if s.hole is None else min(i, s.hole)
+
     # --- clôture d'une minute -------------------------------------------------------------------
     def close_minute(self, tradable=True) -> Minute:
         c, s = self.cfg, self.cur
@@ -237,6 +263,10 @@ class InstrumentState:
             b.o = b.h = b.l = b.c = pc
         b.tradable = tradable
         b.slot = len(s.minutes)
+        b.partial = start in self.partial or b.empty and not tradable
+        self.partial.discard(start)
+        if b.partial and s.hole is None:
+            s.hole = b.slot
         s.W += b.v; s.PV += b.pv; s.P2V += b.p2v
         b.W, b.PV, b.P2V = s.W, s.PV, s.P2V
         b.vwap, b.sigma = I.vwap_stats(s.W, s.PV, s.P2V)
@@ -284,8 +314,9 @@ class InstrumentState:
         else:
             b.fp_event = None
         # RVOL
-        if b.slot < len(self.ref_v):
-            b.rvol, b.rvol_cum = I.rvol(b.v, self.ref_v[b.slot]), I.rvol(s.vcum, self.ref_c[b.slot])
+        if b.slot < len(self.ref_v):          # un volume dont il manque une partie ne se compare à rien
+            b.rvol = None if b.partial else I.rvol(b.v, self.ref_v[b.slot])
+            b.rvol_cum = None if s.hole is not None else I.rvol(s.vcum, self.ref_c[b.slot])
         else:
             b.rvol = b.rvol_cum = None
         # ATR 1 min
@@ -328,7 +359,7 @@ class InstrumentState:
             if x.i >= 3 and len(L) >= 3 and L[-3].ses == x.ses and L[-3].i == x.i - 3:
                 x.S = I.slope(x.vwap, L[-3].vwap, x.atr)
             refs = [None if any(v is None for v in col) else sum(col) for col in zip(*self.ref_v[x.i * 5:x.i * 5 + 5])] if self.ref_v else []
-            x.rvol = I.rvol(x.v, refs)
+            x.rvol = None if any(m.partial for m in ms) else I.rvol(x.v, refs)
         self.bars[tf].append(x)
 
     # --- lectures -------------------------------------------------------------------------------
@@ -357,16 +388,27 @@ class InstrumentState:
                     px.pop(p, None)
         return px
 
-    def week_vwap(self):
-        return I.vwap_stats(*(a + b for a, b in zip(self.week, (self.cur.W, self.cur.PV, self.cur.P2V))))
+    def past_levels(self):
+        """Profils comparables d'un cran plus tôt : avant-veille, et composite arrêté à l'avant-veille. Même échéance seulement."""
+        past, n = [s for s in self.sessions if s.contract_id == self.contract_id], self.cfg.composite_sessions
+        px: dict[int, int] = {}
+        for s in past[-n - 1:-1] if len(past) > n else []:
+            for p, v in s.px.items():
+                px[p] = px.get(p, 0) + v
+        return self._levels(past[-2].px) if len(past) > 1 else None, self._levels(px)
 
-    def anchored(self, t0):
-        """VWAP ancré à l'instant t0 (minute entière), séance courante ou séances précédentes du même contrat."""
+    def week_vwap(self, m=None):
+        """Semaine en cours, arrêtée à la minute m si elle est donnée."""
+        c = m or self.cur
+        return I.vwap_stats(*(a + b for a, b in zip(self.week, (c.W, c.PV, c.P2V))))
+
+    def anchored(self, t0, back=0):
+        """VWAP ancré à l'instant t0 (minute entière), séance courante ou séances précédentes du même contrat. `back` : lu autant de minutes plus tôt."""
         W = PV = P2 = 0
         for s in [*[x for x in self.sessions if x.contract_id == self.contract_id and x.w.end > t0], self.cur]:
-            if s is None or not s.minutes:
+            if s is None or not s.minutes or s is self.cur and (len(s.minutes) <= back or s.minutes[-1 - back].start < t0):
                 continue
-            m = s.minutes[-1]
+            m = s.minutes[-1 - back] if s is self.cur else s.minutes[-1]
             b = [x for x in (s.minutes[: max(0, (t0 - s.w.start) // MIN)] if t0 > s.w.start else [])][-1:]
             W += m.W - (b[0].W if b else 0); PV += m.PV - (b[0].PV if b else 0); P2 += m.P2V - (b[0].P2V if b else 0)
         return I.vwap_stats(W, PV, P2)
@@ -416,4 +458,5 @@ class InstrumentState:
         z.issues = dict(self.issues)
         z.atr = {k: v.copy() for k, v in self.atr.items()}
         z.vclass = deque(self.vclass, maxlen=30)
+        z.lost, z.partial = set(), set()
         return z

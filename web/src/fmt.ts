@@ -31,4 +31,6 @@ export const SCN = { hausse: "Hausse", baisse: "Baisse", range: "Range" } as con
 export type Scn = keyof typeof SCN;
 /** Durée projetée d'une ligne d'analyse : réglable, donc distincte du profil 5 ou 30. */
 export const mins = (r: { minutes?: number; horizon: number }) => r.minutes ?? r.horizon;
+/** Heure d'une annonce selon la précision donnée par sa source. */
+export const when = (e: { scheduled: number; precision?: string }, f: (t: number) => string = ny) => (e.precision === "jour" ? "heure inconnue" : (e.precision === "approximatif" ? "vers " : "") + f(e.scheduled));
 export const EXIT: Record<string, string> = { scalping: "Scalping", day: "Day trading", hybrid: "Hybride" };

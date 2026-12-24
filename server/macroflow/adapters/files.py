@@ -82,7 +82,7 @@ def parse(path: Path, kind: str, mapping: dict, tz: str = "UTC", limit: int | No
     errs, nerr, n, prev, warn = [], 0, 0, {}, {}
     pos: dict = {}                      # (symbole, trade_id) -> position de la version d'origine
     W = lambda k: warn.__setitem__(k, warn.get(k, 0) + 1)
-    seen = set()
+    seen, raw = set(), {}               # raw : numérotation de chaque message lu, corrections, annulations et doublons compris
 
     def push(**kv):
         for k, v in kv.items():
@@ -131,6 +131,9 @@ def parse(path: Path, kind: str, mapping: dict, tz: str = "UTC", limit: int | No
                     W("réception antérieure à l'événement, horloge à vérifier")
                 sq = g(r, "sequence")
                 sq = int(number(sq, "sequence")) if sq not in (None, "") else -1
+                if sq >= 0 and kind == "trades":
+                    T, Q = raw.setdefault((root, sym), ([], []))
+                    T.append(t); Q.append(sq)
                 if kind == "quotes":
                     b, a = px("best_bid"), px("best_ask")
                     bs, as_ = int(number(g(r, "bid_size"), "bid_size")), int(number(g(r, "ask_size"), "ask_size"))
@@ -191,7 +194,32 @@ def parse(path: Path, kind: str, mapping: dict, tz: str = "UTC", limit: int | No
             rep["signed_pct"] = pct(np.ones(len(v), bool))
             for r in rep["roots"]:
                 rep["by_root"][r]["signed_pct"] = pct(rt == r)
+            rep["holes"] = sequence_holes(raw)
+            rep["sequence"] = {"numbered": sum(len(q) for _, q in raw.values()), "gaps": len(rep["holes"]), "missing": sum(h[4] for h in rep["holes"])}
     return out, rep
+
+
+def sequence_holes(raw: dict) -> list[list]:
+    """Messages absents d'après la numérotation de la source : [actif, contrat, heure avant, heure après, nombre]. Chaque journée de marché est jugée à part."""
+    out = []
+    for (root, con), (T, Q) in raw.items():
+        t, q = np.array(T, np.int64), np.array(Q, np.int64)
+        day = _market_day(t)
+        for d in np.unique(day):
+            k = day == d
+            o = np.argsort(q[k], kind="stable")
+            tt, qq = t[k][o], q[k][o]
+            for i in np.flatnonzero(np.diff(qq) > 1).tolist():
+                a, b = int(tt[i]), int(tt[i + 1])
+                out.append([root, con, min(a, b), max(a, b), int(qq[i + 1] - qq[i] - 1)])
+    return sorted(out, key=lambda h: h[3])
+
+
+def _market_day(t):
+    """Journée de marché : le soir à partir de 18:00 New York appartient au lendemain."""
+    h = t // (60 * MIN)                                        # le décalage horaire ne change qu'à une heure pleine
+    u, inv = np.unique(h, return_inverse=True)
+    return np.array([ny_date(int(x) * 60 * MIN + 6 * 60 * MIN).toordinal() for x in u])[inv]
 
 
 def preview(path: Path, n=12):
@@ -415,18 +443,24 @@ class Datasets:
         t = self.table(ds, "bars", f"WHERE root='{root}' AND contract='{contract.replace(chr(39), '')}' AND t>={int(a)} AND t<{int(b)} ORDER BY t")
         return [] if t is None else t.to_pylist()
 
+    def holes(self, ds, root, contract, a, b) -> list:
+        """Trous prouvés par la source dans [a, b[. Vide si elle ne garantit pas une numérotation continue : un saut ne prouverait rien."""
+        m = self.meta(ds)
+        if not m.get("sequence_contiguous"):
+            return []
+        return [h for f in m["files"].get("trades", []) for h in f["report"].get("holes") or [] if h[0] == root and h[1] == contract and a <= h[3] < b]
+
     def events(self, ds, contracts: dict, a, b, view="observed"):
         """Événements [a, b[ des contrats actifs, triés par réception."""
         L = []
-        contiguous = bool(self.meta(ds).get("sequence_contiguous"))   # sinon un saut de numéro ne prouve pas un trou
         for root, con in contracts.items():
             w = f"WHERE root='{root}' AND contract='{con.replace(chr(39), '')}' AND t>={int(a)} AND t<{int(b)}"
             t, q = self.table(ds, "trades", f"{w} AND view IN {VIEWS[view]}"), self.table(ds, "quotes", w)
-            sq = lambda x: x if contiguous and x >= 0 else None
             if q is not None:
                 L.append([(r["recv"], 0, root, r["t"], None, r["bid"], r["bsz"], r["ask"], r["asz"]) for r in q.to_pylist()])
             if t is not None:
-                L.append([(r["recv"], 1, root, r["t"], sq(r["seq"]), r["price"], r["qty"], r["side"], r["tid"]) for r in t.to_pylist()])
+                L.append([(r["recv"], 1, root, r["t"], None, r["price"], r["qty"], r["side"], r["tid"]) for r in t.to_pylist()])
             if t is None or not t.num_rows:
                 L.append([(r["recv"], 3, root, r["t"], None, r["o"], r["h"], r["l"], r["c"], r["v"]) for r in self.bars(ds, root, con, a, b)])
+            L.append([(h[3] + LAT, 2, root, h[3], None, "hole", h[2], h[4]) for h in self.holes(ds, root, con, a, b)])
         return merge(L)

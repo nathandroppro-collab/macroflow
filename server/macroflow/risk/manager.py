@@ -81,12 +81,13 @@ class RiskManager:
             C("positions", "Positions et intentions", len(busy), self.g.max_positions, "", len(busy) < self.g.max_positions, "Nombre maximal de positions atteint."),
         ]
 
-    def budget(self, equity: int, open_risk: float) -> dict:
+    def budget(self, equity: int, open_risk: float, to_stop: float | None = None) -> dict:
+        """to_stop : perte encore possible entre le prix de liquidation actuel et les stops. Le latent est déjà dans `equity`."""
         s, g = self.s, self.g
         res = sum(r["cents"] for r in s.reservations.values())
         per = s.day_start_equity * g.risk_trade_pct / 100
         glob = s.day_start_equity * g.risk_open_pct / 100 - open_risk - res
-        day = self.daily_limit - (s.day_start_equity - equity) - open_risk - res
+        day = self.daily_limit - (s.day_start_equity - equity) - (open_risk if to_stop is None else to_stop) - res
         return {"per_trade": per, "global_left": glob, "daily_left": day, "budget": min(per, glob, day)}
 
     def reserve(self, intent_id: str, inst: str, cents: float, margin: float):

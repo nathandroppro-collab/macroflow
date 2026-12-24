@@ -10,7 +10,7 @@ recevoir les événements horodatés avant T ; la première transaction >= T app
 Prix en ticks entiers, temps en µs UTC.
 """
 from __future__ import annotations
-from ..timeutil import MIN, SEC, ny_date, hm
+from ..timeutil import MIN, SEC, at, ny_date, hm
 from ..config import effective, digest, Eff, STRUCT, EXIT_RULES
 from ..instruments import ROOTS
 from ..macro_calendar.model import MacroBook
@@ -60,6 +60,7 @@ class Engine:
         self.equity_curve: list = []
         self.windows: dict = {}
         self.macro_blocked = {r: False for r in states}
+        self.told: set = set()                        # annonces à heure inconnue déjà signalées
         self.block_end = {r: 0 for r in states}
         self.spread_ok_since = {r: None for r in states}
         self.catchup = {r: False for r in states}
@@ -88,7 +89,7 @@ class Engine:
         k, inst = ev[1], ev[2]
         st = self.states[inst]
         if k == Q:
-            if not self._sequence(inst, ev[4], None) or not st.quote(ev[3], ev[0], *ev[5:9]):
+            if not self._sequence(inst, ev[4], None, ev[3]) or not st.quote(ev[3], ev[0], *ev[5:9]):
                 return
             if st.ask - st.bid > st.cfg.spread_max:
                 self.spread_ok_since[inst] = None
@@ -99,7 +100,7 @@ class Engine:
                 self._watch(inst)
         elif k == T:
             p, q, side, tid = ev[5:9]
-            if not self._sequence(inst, ev[4], tid):
+            if not self._sequence(inst, ev[4], tid, ev[3]):
                 return
             if q <= 0:
                 st.issue("taille invalide")
@@ -117,10 +118,10 @@ class Engine:
         elif k == B:
             st.bar_event(ev[3], *ev[5:10])
         else:
-            self._control(inst, st, ev[5])
+            self._control(inst, st, ev[5], ev)
 
-    def _sequence(self, inst, seq, tid):
-        """Doublons écartés ; trou de séquence = flux bloqué jusqu'à resynchronisation."""
+    def _sequence(self, inst, seq, tid, t):
+        """Doublons écartés ; trou de séquence = flux bloqué jusqu'à réparation, resynchronisation ou nouvelle séance."""
         st = self.states[inst]
         if tid is not None:
             if tid in self.seen[inst]:
@@ -134,25 +135,55 @@ class Engine:
             self.seq[inst] = seq
         elif seq <= last:
             st.issue("séquence hors ordre")
+            if seq in st.lost:
+                st.lost.discard(seq)
+                if not st.lost and st.seq_gap:      # tous les messages manquants sont arrivés
+                    st.partial.clear()
+                    self._control(inst, st, "repaired")
             return tid is not None
         else:
             st.issue("trou de séquence", seq - last - 1)
             self.seq[inst] = seq
+            st.missing(last + 1, seq - 1, t)
             if st.status == "ok":
                 st.status = "gap"
                 self.log("FLUX", inst, f"Trou de {seq - last - 1} message(s) : nouvelles entrées bloquées", manquants=seq - last - 1)
                 self._cancel_intents(inst, "trou de données")
         return True
 
-    def _control(self, inst, st, cmd):
+    def quiet(self, inst, t=None):
+        """Silence au-delà du seuil : « calme » si un autre actif reçoit encore, « muet » si plus aucun ne reçoit. None sinon."""
+        t = self.now if t is None else t
+        seen = {i: max(x for x in (s.q_recv, s.last_recv, 0) if x is not None) for i, s in self.states.items()}
+        late = lambda i: not seen[i] or t - seen[i] > self.cfg[i].feed_alert * 1_000_000
+        if not late(inst):
+            return None
+        return "calme" if any(not late(i) for i in self.states if i != inst) else "muet"
+
+    def _control(self, inst, st, cmd, ev=()):
         if cmd == "disconnect":
             st.status = "disconnected"
             self.log("FLUX", inst, "Déconnexion : entrées bloquées, protections conservées")
             self._cancel_intents(inst, "flux déconnecté")
+        elif cmd == "hole":                          # trou prouvé dans un fichier : rien ne viendra le combler avant la séance suivante
+            a, n = ev[6:8]
+            st.issue("trou de séquence", n)
+            st.incomplete(a, ev[3])
+            st.seq_gap = True
+            if st.status == "ok":
+                st.status = "gap"
+                self.log("FLUX", inst, f"Trou de {n} message(s) dans le fichier : nouvelles entrées bloquées jusqu'à la séance suivante", manquants=n)
+                self._cancel_intents(inst, "trou de données")
         elif cmd == "gap":
             st.status = "gap"
             self._cancel_intents(inst, "trou de données")
+        elif cmd == "repaired":
+            st.status, st.seq_gap = "ok", False
+            self.strat.reset(inst)
+            self.log("FLUX", inst, "Trou réparé, tous les messages manquants sont arrivés : entrées de nouveau possibles sur nouvelle confirmation")
         elif cmd == "resync":
+            st.lost.clear()
+            st.seq_gap = False
             self.catchup[inst] = True
             if st.cur:
                 while st.next_close + MIN + GRACE <= self.now and st.next_close < st.cur.w.end:
@@ -212,12 +243,16 @@ class Engine:
     def _sessions(self, tm):
         d = ny_date(tm)
         if self.risk.roll_day(tm, self.equity()):
-            self.log("RISQUE", None, f"Nouvelle journée de risque {d}")
+            self.log("RISQUE", None, f"Nouvelle journée de risque {ny_date(tm):%d/%m/%Y}")
         for i, st in self.states.items():
             w = self.windows.get((i, d))
             if (i, d) not in self.windows:
                 w = self.windows[(i, d)] = self.calendar.window(d, self.cfg[i])
             if w and st.cur is None and w.start - MIN <= tm < w.end and not (st.sessions and st.sessions[-1].day == d):
+                if st.status == "gap" and st.seq_gap:        # la séance du trou reste incomplète ; la suivante repart d'une séquence vérifiée dès son premier message
+                    st.status, st.seq_gap, self.seq[i] = "ok", False, None
+                    st.lost.clear()
+                    self.log("FLUX", i, "Nouvelle séance : nouvelle séquence vérifiée. La séance du trou reste marquée incomplète et sort des références du RVOL.")
                 st.open_session(w)
                 self.strat.new_session(i)
                 self.seen[i] = set()
@@ -258,8 +293,7 @@ class Engine:
         if fresh:
             eq = self.equity()
             self.equity_curve.append((tm, eq))
-            if self.risk.check_daily(eq):
-                self._daily_stop()
+            self._limits(eq)
         for h in self.hooks:
             h(self, tm, fresh)
         if self.pending_doc:
@@ -274,9 +308,14 @@ class Engine:
         for e in self.macro.events.values():
             if self._minor(e) or e.scheduled is None or e.status in ("annulé", "publié", "révisé"):
                 continue
+            if e.precision == "jour":                         # aucun compte à rebours vers une heure inconnue
+                if ny_date(tm) == ny_date(e.scheduled) and e.event_id not in self.told:
+                    self.told.add(e.event_id)
+                    self.log("ALERTE", None, f"{e.title} attendu aujourd'hui, heure inconnue", event=e.event_id, minutes=None)
+                continue
             for m in (30, 10, 1):
                 if tm <= e.scheduled - m * MIN < tm + MIN:
-                    self.log("ALERTE", None, f"{e.title} dans {m} minute{'s' if m > 1 else ''}", event=e.event_id, minutes=m)
+                    self.log("ALERTE", None, f"{e.title} dans {m} minute{'s' if m > 1 else ''}" + (" environ" if e.precision == "approximatif" else ""), event=e.event_id, minutes=m)
 
     def _second(self, t):
         self._macro_check(t)
@@ -285,6 +324,14 @@ class Engine:
                 self.proposals.pop(k)
                 p["signal"].status, p["signal"].reason = "expiré", "proposition périmée"
                 self.log("ETAT", p["signal"].inst, "Proposition périmée", signal=k)
+        for k, x in list(self.intents.items()):              # entrée non exécutée : un contrôle obligatoire perdu l'annule
+            o = x["order"]
+            if o.status in ("soumis", "accepté") or o.waiting:
+                bad = next((g for g in self.gates(x["inst"], x["signal"].bar_start) if g["mandatory"] and not g["ok"]), None)
+                if bad:
+                    why = f"blocage apparu : {bad['label']} {bad['value']}, exigé {bad['threshold']} {bad['unit']}".strip()
+                    self.broker.cancel(o, why)
+                    self._end_intent(k, "annulé", why)
         for i, st in self.states.items():
             w = st.cur.w if st.cur else self.windows.get((i, ny_date(t)))
             if w and t >= w.last_entry:
@@ -295,9 +342,7 @@ class Engine:
                 elif tr.entry_qty and (tr.mode == "scalping" or (tr.mode == "hybrid" and not tr.tp1_done)) and t >= tr.t_open + tr.rules["scalp_time_min"] * MIN:
                     self.request_exit(tr, "durée maximale du scalp")
         if self.trades:
-            eq = self.equity()
-            if self.risk.check_daily(eq):
-                self._daily_stop()
+            self._limits()
 
     # --- macro ----------------------------------------------------------------------------------
     def _on_macro(self, e, kind):
@@ -351,7 +396,7 @@ class Engine:
              cond("auto", "Contrat et calendrier vérifiés", self.block_auto.get(inst, st.contract_id), "admissible", inst not in self.block_auto, action=self.block_auto.get(inst, "")),
              cond("session", "Fenêtre d'entrée", hm(t), f"{hm(w.first_entry)} à {hm(w.last_entry)}" if w else "séance fermée", w and w.first_entry <= t < w.last_entry, "New York", "Hors de la fenêtre d'entrée."),
              cond("feed", "État du flux", {"ok": "continu", "gap": "trou non réparé", "disconnected": "déconnecté"}[st.status], "continu", st.status == "ok", action="Attendre la resynchronisation vérifiée."),
-             cond("silence", "Dernier message", None if sil is None else round(max(0, sil), 1), f"<= {c.feed_alert:g}", sil is not None and sil <= c.feed_alert, "s", "Donnée périmée : aucune nouvelle entrée.", param="feed_alert"),
+             cond("silence", "Dernier message", None if sil is None else round(max(0, sil), 1), f"<= {c.feed_alert:g}", sil is not None and sil <= c.feed_alert, "s", {"calme": "Actif calme : les autres reçoivent. Aucune entrée sans donnée récente.", "muet": "Aucun actif ne reçoit : connexion ou source à vérifier."}.get(self.quiet(inst, t), "Donnée périmée : aucune nouvelle entrée."), param="feed_alert"),
              cond("quote", "Âge de la cotation", None if age is None else round(max(0, age), 1), f"<= {c.quote_max_age:g}", age is not None and age <= c.quote_max_age, "s", "Attendre une cotation récente.", param="quote_max_age"),
              cond("spread", "Spread", st.spread, f"<= {c.spread_max}", st.spread is not None and st.spread <= c.spread_max, "ticks", "Prochaine vérification à la prochaine cotation.", param="spread_max"),
              cond("signed", "Agresseurs fournis par la source", "signés" if st.signed and not st.estimated else "estimés" if st.estimated else "absents", "signés", (st.signed and not st.estimated) or (st.estimated and c.allow_estimated), action="Le mode strict exige des transactions signées. Les bougies seules ne suffisent pas."),
@@ -413,7 +458,7 @@ class Engine:
         G = self.gates(s.inst, s.bar_start) + self.risk.blocks(s.inst, t, [x.inst for x in self.trades.values()], [x["inst"] for x in self.intents.values()])
         if not self.running or self.paused or self.killed:
             G.append(cond("bot", "État du bot", "arrêt d'urgence" if self.killed else "pause" if self.paused else "non démarré", "actif", False, action="Démarrer ou reprendre le bot."))
-        bud = self.risk.budget(self.equity(), self.open_risk())
+        bud = self.budget()
         used = sum(r["margin"] for r in self.risk.s.reservations.values()) + sum(x.open_qty * self.cfg[x.inst].margin_cents for x in self.trades.values())
         q = size(bud["budget"], s.unit_cents, c.max_contracts, self.equity() - used, c.margin_cents)
         G.append(cond("size", "Quantité admissible", q, ">= 1", q >= 1, "contrats", f"Risque unitaire {s.unit_cents / 100:.2f} USD supérieur au budget disponible {max(0, bud['budget']) / 100:.2f} USD.", param="risk_trade_pct"))
@@ -521,8 +566,8 @@ class Engine:
         self._watch(inst)
 
     def _watch(self, inst):
-        if self.trades and self.risk.check_daily(self.equity()):
-            self._daily_stop()
+        if self.trades:
+            self._limits()
 
     # --- exécutions -----------------------------------------------------------------------------
     def allowed_qty(self, o, q):
@@ -690,7 +735,8 @@ class Engine:
         self.closed.append(tr)
         self.risk.on_closed(tr.inst, net, t)
         self.log("TRADE", tr.inst, f"Trade soldé : {net / 100:+.2f} USD net ({why})", trade=tr.trade_id, net=net)
-        if self.risk.s.locked:
+        self._limits()                                      # franchissement par la clôture elle-même : aucun ordre d'entrée ne survit
+        if self.risk.s.locked and not self.isolated:
             self._cancel_intents(None, self.risk.s.lock_reason)
 
     # --- portefeuille ---------------------------------------------------------------------------
@@ -713,6 +759,18 @@ class Engine:
                 c = self.cfg[tr.inst]
                 r += tr.open_qty * max(0, tr.side * (tr.avg - tr.stop) * tr.tick_cents + c.slippage * tr.tick_cents + 2 * c.fee_side_cents)
         return r
+
+    def to_stop(self) -> float:
+        """Perte encore possible si tous les stops sont touchés, depuis le prix de liquidation. Les frais de sortie sont déjà déduits de la valeur liquidative."""
+        return sum(tr.open_qty * max(0, tr.side * (self.liq(tr) - tr.stop) + self.cfg[tr.inst].slippage) * tr.tick_cents for tr in self.trades.values() if tr.entry_qty)
+
+    def budget(self) -> dict:
+        return self.risk.budget(self.equity(), self.open_risk(), self.to_stop())
+
+    def _limits(self, eq=None):
+        """Perte journalière, contrôlée à chaque prix et à chaque clôture. Jamais dans l'étude isolée des sorties : mêmes entrées de référence pour les trois styles."""
+        if not self.isolated and self.risk.check_daily(self.equity() if eq is None else eq):
+            self._daily_stop()
 
     def _daily_stop(self):
         self.log("RISQUE", None, f"{self.risk.s.lock_reason} : entrées bloquées, clôture demandée")

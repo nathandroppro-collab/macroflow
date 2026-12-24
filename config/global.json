@@ -91,6 +91,7 @@
     "macro_high_after": 5,
     "macro_flat_before": false,
     "macro_spread_ok_s": 30,
+    "macro_approx": 15,
     "macro_add": "",
     "macro_skip": "",
     "horizon_scalp": 5,

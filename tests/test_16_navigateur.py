@@ -44,3 +44,7 @@ def test_16_imports_navigateur(tmp_path):
 def test_16_ecrans_completes(tmp_path):
     from test_90_relecture import fed_zip
     browse(tmp_path / "var", "ecrans.cjs", str(fed_zip(tmp_path / "FRB_H15.zip")), minimum=12)
+
+
+def test_16_interactions_navigateur(tmp_path):
+    browse(tmp_path, "interactions.cjs", minimum=14)

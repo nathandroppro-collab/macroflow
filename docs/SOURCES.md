@@ -4,7 +4,7 @@
 
 Aucune source ne demande de compte, de clé ou de moyen de paiement. Aucune n'est contactée sans votre action : bouton « Synchroniser les sources gratuites », « Tester » ou rafraîchissement automatique que vous activez.
 
-Domaines autorisés dans le code, et aucun autre : `api.bls.gov`, `home.treasury.gov`, `www.bls.gov`, `www.federalreserve.gov`.
+Domaines autorisés dans le code, et aucun autre : `api.bls.gov`, `data-api.ecb.europa.eu`, `home.treasury.gov`, `markets.newyorkfed.org`, `www.bankofengland.co.uk`, `www.bls.gov`, `www.ecb.europa.eu`, `www.federalreserve.gov`.
 
 ## Sources interrogeables
 
@@ -78,6 +78,49 @@ Domaines autorisés dans le code, et aucun autre : `api.bls.gov`, `home.treasury
 - Vérification des conditions : 2026-12-23. Documentation du flux XML du Trésor relue : adresse et paramètres conformes.
 - Conditions : https://home.treasury.gov/treasury-daily-interest-rate-xml-feed
 
+### Fed de New York · fourchette cible et taux effectif
+
+- Adresse : `https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json?startDate={start}&endDate={end}`
+- Accès : JSON sans inscription. Coût : 0 €
+- Limites : aucune limite chiffrée ; une requête par heure ici. Quota appliqué ici : 24 requêtes par jour, 60 minutes au moins entre deux requêtes identiques
+- Fréquence officielle : chaque jour ouvré, pour la veille. Statut affiché : QUOTIDIEN
+- Droits : Usage gratuit ; mention de la Fed de New York exigée.
+- Vérification des conditions : NON RELUE directement. Essai réel du 24/12/2026 : réponse sans clé, taux effectif et fourchette cible. La mention demandée par la Fed de New York, retrouvée par recherche, est affichée sous la courbe. Page des conditions non relue directement : consultez-la avant un usage régulier.
+- Conditions : https://www.newyorkfed.org/privacy/termsofuse
+
+### BCE · communiqués, discours, entretiens
+
+- **En option, éteinte par défaut** : à activer dans « Sources et latence ».
+- Adresse : `https://www.ecb.europa.eu/rss/press.html`
+- Accès : RSS. Coût : 0 €
+- Limites : une requête par quart d'heure ici. Quota appliqué ici : 96 requêtes par jour, 15 minutes au moins entre deux requêtes identiques
+- Fréquence officielle : à la publication. Statut affiché : PUBLICATION OFFICIELLE
+- Droits : Usage libre ; citer la BCE.
+- Vérification des conditions : 2026-12-24. Page de la BCE relue : informations du site utilisables librement si elles restent exactes et si la BCE est citée.
+- Conditions : https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html
+
+### BCE · taux de la facilité de dépôt
+
+- **En option, éteinte par défaut** : à activer dans « Sources et latence ».
+- Adresse : `https://data-api.ecb.europa.eu/service/data/FM/D.U2.EUR.4F.KR.DFR.LEV?startPeriod={start}&format=csvdata&detail=dataonly`
+- Accès : CSV sans inscription. Coût : 0 €
+- Limites : une requête par heure ici. Quota appliqué ici : 24 requêtes par jour, 60 minutes au moins entre deux requêtes identiques
+- Fréquence officielle : quotidienne. Statut affiché : QUOTIDIEN
+- Droits : Usage libre ; citer la BCE.
+- Vérification des conditions : 2026-12-24. Page de la BCE relue : informations du site utilisables librement si elles restent exactes et si la BCE est citée.
+- Conditions : https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html
+
+### Banque d'Angleterre · actualités et comptes rendus
+
+- **En option, éteinte par défaut** : à activer dans « Sources et latence ».
+- Adresse : `https://www.bankofengland.co.uk/rss/news`
+- Accès : RSS. Coût : 0 €
+- Limites : une requête par heure ici, rythme indiqué par le flux. Quota appliqué ici : 24 requêtes par jour, 60 minutes au moins entre deux requêtes identiques
+- Fréquence officielle : à la publication. Statut affiché : PUBLICATION OFFICIELLE
+- Droits : Usage personnel non commercial ; citer la Banque d'Angleterre.
+- Vérification des conditions : 2026-12-24. Page de la Banque d'Angleterre relue : téléchargement et affichage permis pour un usage personnel ou interne, non commercial.
+- Conditions : https://www.bankofengland.co.uk/legal
+
 ## Séries récupérées
 
 | Série | Libellé | Thème | Unité publiée | Rythme | Corrigée des variations saisonnières |
@@ -95,6 +138,12 @@ Domaines autorisés dans le code, et aucun autre : `api.bls.gov`, `home.treasury
 | `UST10Y` | Rendement US 10 ans | taux nominaux | % | quotidien | sans objet |
 | `UST30Y` | Rendement US 30 ans | taux nominaux | % | quotidien | sans objet |
 | `TIPS10Y` | Rendement réel US 10 ans | taux réels | % | quotidien | sans objet |
+| `NYF_TARGET_LOW` | Fourchette cible des Fed Funds, borne basse | Fed | % | quotidien | sans objet |
+| `NYF_TARGET_HIGH` | Fourchette cible des Fed Funds, borne haute | Fed | % | quotidien | sans objet |
+| `NYF_EFFR` | Taux effectif des Fed Funds | Fed | % | quotidien | sans objet |
+| `ECB_DFR` | BCE, taux de la facilité de dépôt (option) | autres banques centrales | % | quotidien | sans objet |
+
+Mention demandée par la Fed de New York, affichée sous ses courbes : « The effective federal funds rate and target range are subject to the Terms of Use posted at newyorkfed.org. The New York Fed is not responsible for publication of these data by MACROFLOW, does not sanction or endorse any particular republication, and has no liability for your use. »
 
 Un indice de niveau n'est jamais présenté comme un taux : les variations mensuelle et annuelle sont calculées à la demande et étiquetées. Grandeurs dérivées : écart 10 ans moins 2 ans en points de base, compensation d'inflation approchée (10 ans nominal moins 10 ans réel, à même date).
 
@@ -108,11 +157,10 @@ Un indice de niveau n'est jamais présenté comme un taux : les variations mensu
 | Ventes au détail | Import d'un fichier autorisé | https://www.census.gov/retail/index.html |
 | ISM et PMI | Données sous licence : aucun accès gratuit automatisé | — |
 | Demandes d'allocations chômage | Import d'un fichier autorisé | https://www.dol.gov/ui/data.pdf |
-| Taux effectif des Fed Funds | Téléchargez le fichier XML de la page H.15, puis importez-le ici | https://www.federalreserve.gov/releases/h15/ |
-| Fourchette cible des Fed Funds | Aucun flux chiffré sans clé retenu : consultation par le lien ou import | https://www.federalreserve.gov/monetarypolicy/openmarket.htm |
 | Projections et dot plot du FOMC | Publiés en PDF et HTML : consultation par le lien | https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm |
 | Dollar, indice large de la Fed | Téléchargez le fichier XML de la page H.10, puis importez-le ici | https://www.federalreserve.gov/releases/h10/current/ |
-| BCE, Banque d'Angleterre, Banque du Japon | Option : import CSV ou ICS de leurs calendriers publics | — |
+| Banque du Japon | Option : import CSV ou ICS de son calendrier public | https://www.boj.or.jp/en/about/calendar/index.htm |
+| Taux directeur de la Banque d'Angleterre | Sa base de données refuse les robots : consultation par le lien, ou import CSV | https://www.bankofengland.co.uk/monetary-policy/the-interest-rate-bank-rate |
 | Consensus des analystes | Aucune source gratuite vérifiée ; saisie « estimation personnelle » possible | — |
 
 ## Fichiers officiels lus par import

@@ -68,14 +68,15 @@ def test_publications_rattachees_au_calendrier(client, tmp_path):
     f = tmp_path / "f.csv"; f.write_text("type,event_time,received_at,instrument,sequence,trade_id,price,quantity,side\n")
     s, rt = paper(client, f)
     M = rt.eng.macro.events
-    assert set(M) == {"c", "f", "z"} and s["macro_known"] and s["insts"]["MES"]["macro"]["open_ended"]      # publication attendue : suspension maintenue
+    assert set(M) == {"c", "f", "z", "j"} and M["j"].precision == "jour" and s["macro_known"] and s["insts"]["MES"]["macro"]["open_ended"]      # publication attendue : suspension maintenue
     assert hub.link_releases() == 0                                       # le chiffre d'octobre est antérieur à l'annonce
     hub.common.series_put("CUSR0000SA0", [{"period": "2026-11", "value": 331.65}], "", "BLS")
     hub.common.news_put("fed_monetary", [{"id": "a", "title": "Federal Reserve issues FOMC statement", "link": "https://www.federalreserve.gov/x", "published": t - 55 * SEC, "summary": ""}])
     assert hub.link_releases() == 2
     assert M["c"].first_value == pytest.approx(.299, abs=1e-3) and M["c"].official_at is None and M["c"].received_at >= t and M["f"].official_at == t - 55 * SEC and M["f"].first_value is None
     assert M["c"].surprise() is None and hub.link_releases() == 0
-    assert not client.get("/state?mode=paper").json()["insts"]["MES"]["macro"]["open_ended"]
+    x = client.get("/state?mode=paper").json()["insts"]["MES"]["macro"]; assert x["open_ended"] and "heure de publication inconnue" in x["reason"]          # le PIB n'a pas d'heure : suspension jusqu'à vérification
+    rt.command("macro", event_id="j", kind="manual_clear", data={"note": "vérifié sur bea.gov"}); assert not client.get("/state?mode=paper").json()["insts"]["MES"]["macro"]["open_ended"]
 
 
 def test_securite_locale(client):

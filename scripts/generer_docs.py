@@ -1,4 +1,4 @@
-"""Écrit la documentation factuelle depuis le code : paramètres, sources, licences, API avec exemples réels.
+"""Écrit la documentation factuelle depuis le code : paramètres, sources, licences, traçabilité des exigences, API avec exemples réels.
 
     python scripts/generer_docs.py
 """
@@ -41,15 +41,16 @@ def parametres():
 
 
 def sources():
-    from macroflow.macro_releases.sources import REGISTRY, UNAVAILABLE, LINKS, ALLOWED
-    from macroflow.economic_series.series import SERIES, TREASURY, FED, BEA
+    from macroflow.macro_releases.sources import REGISTRY, UNAVAILABLE, LINKS, ALLOWED, NYFED_NOTICE
+    from macroflow.economic_series.series import SERIES, TREASURY, FED, BEA, NYFED, ECB
     L = ["# Inventaire des sources gratuites", "", HEAD, "Aucune source ne demande de compte, de clé ou de moyen de paiement. Aucune n'est contactée sans votre action : bouton « Synchroniser les sources gratuites », « Tester » ou rafraîchissement automatique que vous activez.", "",
          f"Domaines autorisés dans le code, et aucun autre : {', '.join(f'`{d}`' for d in sorted(ALLOWED))}.", "", "## Sources interrogeables", ""]
     for r in REGISTRY:
-        L += [f"### {r['name']}", "", f"- Adresse : `{r['url']}`", f"- Accès : {r['mode']}. Coût : {r['cost']} €", f"- Limites : {r['limit']}. Quota appliqué ici : {r['quota'][0]} requêtes par jour, {r['min_gap'] // 60} minutes au moins entre deux requêtes identiques", f"- Fréquence officielle : {r['frequency']}. Statut affiché : {r['kind']}",
+        L += [f"### {r['name']}", "", *(["- **En option, éteinte par défaut** : à activer dans « Sources et latence »."] if r.get("optional") else []), f"- Adresse : `{r['url']}`", f"- Accès : {r['mode']}. Coût : {r['cost']} €", f"- Limites : {r['limit']}. Quota appliqué ici : {r['quota'][0]} requêtes par jour, {r['min_gap'] // 60} minutes au moins entre deux requêtes identiques", f"- Fréquence officielle : {r['frequency']}. Statut affiché : {r['kind']}",
               f"- Droits : {r['rights']}", f"- Vérification des conditions : {r['verified'] or 'NON RELUE directement'}. {r['check']}", f"- Conditions : {r['docs']}", ""]
     L += ["## Séries récupérées", "", "| Série | Libellé | Thème | Unité publiée | Rythme | Corrigée des variations saisonnières |", "|---|---|---|---|---|---|"]
-    L += [f"| `{k}` | {v[0]} | {v[1]} | {v[2]} | {v[3]} | {'oui' if v[4] else 'non'} |" for k, v in SERIES.items()] + [f"| `{k}` | {v[0]} | {v[1]} | % | quotidien | sans objet |" for k, v in TREASURY.items()]
+    L += [f"| `{k}` | {v[0]} | {v[1]} | {v[2]} | {v[3]} | {'oui' if v[4] else 'non'} |" for k, v in SERIES.items()] + [f"| `{k}` | {v[0]} | {v[1]} | % | quotidien | sans objet |" for k, v in TREASURY.items()] + [f"| `{k}` | {v[0]} | Fed | % | quotidien | sans objet |" for k, v in NYFED.items()] + [f"| `{k}` | {v} (option) | autres banques centrales | % | quotidien | sans objet |" for k, v in ECB.items()]
+    L += ["", f"Mention demandée par la Fed de New York, affichée sous ses courbes : « {NYFED_NOTICE} »"]
     L += ["", "Un indice de niveau n'est jamais présenté comme un taux : les variations mensuelle et annuelle sont calculées à la demande et étiquetées. Grandeurs dérivées : écart 10 ans moins 2 ans en points de base, compensation d'inflation approchée (10 ans nominal moins 10 ans réel, à même date).", "",
           "## Séries sans accès automatique gratuit", "", "| Série | Solution prévue | Lien |", "|---|---|---|"] + [f"| {a} | {c} | {d or '—'} |" for a, _, c, d, _ in UNAVAILABLE]
     L += ["", "## Fichiers officiels lus par import", "", "La Réserve fédérale met ces fichiers XML zippés à disposition pour un téléchargement manuel, gratuitement et sans compte. MACROFLOW ne les télécharge pas lui-même : vous les récupérez avec votre navigateur (lien « XML » de chaque page), puis vous les importez dans **Conjoncture**. Leur outil « Data Download Program » ferme en 2027 et n'est pas utilisé.", "", "| Série du fichier | Libellé | Unité | Rythme | Page |", "|---|---|---|---|---|"] + [f"| `{k}` | {v[0]} | {v[2]} | {v[3]} | https://www.federalreserve.gov/releases/{v[5]}/ |" for k, v in FED.items()] + ["", "Le BEA publie ses comptes nationaux complets, gratuitement et sans compte, dans la rubrique « Flat Files » de ses données interactives : https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles. Son site interdit la collecte automatique de ces fichiers : téléchargez-les vous-même (données mensuelles pour le PCE, trimestrielles pour le PIB), puis importez-les. Ses tableaux interactifs exportés en CSV sont acceptés aussi.", "", "| Série du BEA | Libellé | Unité | Rythme |", "|---|---|---|---|"] + [f"| `{k}` | {v[0]} | {v[2]} | {v[3]} |" for k, v in BEA.items()]
@@ -57,6 +58,37 @@ def sources():
     L += ["", "## Données de marché", "", "Aucune interface officielle, durablement gratuite et autorisée de transactions CME ou COMEX en temps réel n'a été identifiée. Aucune n'est donc branchée. Les cotations différées du CME restent une page à consulter soi-même : MACROFLOW n'en extrait rien.", "",
           "Les trois actifs restent complets avec les données synthétiques, vos fichiers importés et le replay.", ""]
     (DOCS / "SOURCES.md").write_text("\n".join(L), "utf-8")
+
+
+def tracabilite():
+    """Une ligne par exigence du cahier des charges, reliée à ses preuves. Source : scripts/exigences.txt, contrôlée par tests/test_93_conformite.py."""
+    import ast
+    where = {n.name: f.name for f in sorted((ROOT / "tests").glob("test_*.py")) for n in ast.parse(f.read_text("utf-8")).body if isinstance(n, ast.FunctionDef) and n.name.startswith("test_")}
+    nav = {"parcours": "parcours complet", "guide": "guide en cinq minutes", "imports": "imports", "ecrans": "écrans complétés", "interactions": "interactions"}
+
+    def proof(p):
+        if re.fullmatch(r"\d+", p):
+            return f"[n° {int(p):02d}](../tests/{next(f for t, f in where.items() if t.startswith(f'test_{int(p):02d}_'))})"
+        if p.startswith("nav:"):
+            return f"[navigateur, {nav[p[4:]]}](../tests/e2e/{p[4:]}.cjs)"
+        if p.startswith("doc:"):
+            return f"[{p[4:]}]({p[4:]})"
+        if p.startswith("reel:"):
+            return f"essai réel du {p[5:]}"
+        return "[machines neuves, Windows, macOS et Linux](RAPPORT_VALIDATION.md)" if p == "ci" else f"[{p.replace('_', ' ')}](../tests/{where['test_' + p]})"
+    ST = {"": "exécuté et vérifié", "~": "**dépend d'un accès externe**", "-": "**implémenté mais non exécuté**", "!": "**à faire**"}
+    B, n = [], dict.fromkeys(ST, 0)
+    for line in (ROOT / "scripts/exigences.txt").read_text("utf-8").splitlines():
+        if line.startswith("## "):
+            a, b = line[3:].split(" | "); B += ["", f"## {a} · {b}", "", "| Exigence | Où | Preuve | État |", "|---|---|---|---|"]
+        elif "::" in line and not line.startswith("#"):
+            a, b, c = (x.strip() for x in line.split("::")); k = a[0] if a[0] in "~-!" else ""; n[k] += 1
+            B.append(f"| {esc(a.lstrip('~-! '))} | {esc(b)} | {', '.join(proof(p) for p in c.split())} | {ST[k]} |")
+    L = ["# Traçabilité des exigences", "", HEAD, "Chaque exigence du [cahier des charges](CAHIER_DES_CHARGES.md), l'endroit où la voir et ce qui la prouve. « n° 12 » désigne l'une des 40 assertions du chapitre 13. Les autres liens mènent au test qui vérifie la règle.", "",
+         f"**{sum(n.values())} exigences** : {n['']} exécutées et vérifiées, {n['-']} implémentées mais non exécutées, {n['!']} à faire, {n['~']} dépendent d'un accès externe.", "",
+         "« Exécuté et vérifié » veut dire que les tests cités passent dans la dernière exécution du [rapport de validation](RAPPORT_VALIDATION.md), sur données fictives sauf mention d'un essai réel. Cela ne dit rien d'un gain sur un marché réel : voir [LIMITES.md](LIMITES.md)."]
+    (DOCS / "TRACABILITE.md").write_text("\n".join(L + B) + "\n", "utf-8")
+    return n
 
 
 def licences():
@@ -188,6 +220,6 @@ def api():
 
 if __name__ == "__main__":
     DOCS.mkdir(exist_ok=True)
-    for f in (parametres, sources, licences, api):
+    for f in (parametres, sources, licences, tracabilite, api):
         f()
         print(f"{f.__name__} : écrit")

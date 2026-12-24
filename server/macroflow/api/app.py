@@ -4,7 +4,7 @@ import asyncio, csv, io, json, os, platform, shutil, sqlite3, tempfile, threadin
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import urlparse
 import psutil
@@ -16,7 +16,7 @@ from typing import Literal
 from .. import __version__
 from ..config import schema, validate, ConfigError, effective, digest, default_doc, FAMILIES, with_values
 from ..instruments import SPECS, ROOTS, demo_contract
-from ..timeutil import SEC, MIN, iso, at, parse_iso, to_us, NY, hm, zone, number
+from ..timeutil import SEC, MIN, iso, at, parse_iso, to_us, NY, hm, zone, number, ny_date
 from ..storage.db import ModeDB, CommonDB
 from ..engine.factory import VAR
 from ..adapters.scenarios import SCENARIOS
@@ -160,6 +160,7 @@ class Hub:
         self.jobs = Jobs(self.common)
         self.fetch = MS.Fetcher(var / "cache" / "sources")
         self.fetch.contact = self.common.get("macro_contact", "")
+        self.fetch.enabled = set(self.common.get("macro_options", []))
         self.uploads = var / "tmp"
         self.uploads.mkdir(parents=True, exist_ok=True)
         self.sync = {"running": False, "report": None, "at": None, "auto_min": self.common.get("macro_auto", 0)}
@@ -208,8 +209,9 @@ class Hub:
         n = 0
         for eid, fam, t in due:
             d = None
-            if fam == "FOMC":
-                x = next((x for x in self.common.news(200) if x["feed"] == "fed_monetary" and "fomc statement" in x["title"].lower() and x["published"] and abs(x["published"] - t) <= 6 * 3600 * SEC), None)
+            if fam in ("FOMC", "FOMC_MIN"):
+                key = "fomc statement" if fam == "FOMC" else "minutes of the federal open market"
+                x = next((x for x in self.common.news(200) if x["feed"] == "fed_monetary" and key in x["title"].lower() and x["published"] and abs(x["published"] - t) <= 6 * 3600 * SEC), None)
                 d = {"value": None, "official_at": x["published"]} if x else None
             elif fam in RELEASE:
                 sid, how, k = RELEASE[fam]
@@ -807,13 +809,21 @@ def create_app(var: Path | None = None) -> FastAPI:
         cols, rep = FL.parse(p, b.kind, b.mapping, b.timezone)
         if not rep["valid"]:
             return JSONResponse({"ok": False, "report": rep, "error": "Aucune ligne valide"}, 422)
+        if b.kind == "trades":
+            if b.sequence_contiguous and not rep["sequence"]["numbered"]:
+                raise ValueError("Numérotation continue déclarée, mais aucun numéro de séquence n'a été lu : associez la colonne « sequence »")
+            if b.sequence_contiguous and rep["sequence"]["gaps"] > 5000:
+                raise ValueError(f"{rep['sequence']['gaps']} sauts de numérotation : cette source ne numérote sans doute pas chaque transaction du contrat. Importez sans cette déclaration.")
+            rep["sequence"]["declared"] = b.sequence_contiguous
+            if not b.sequence_contiguous:
+                rep.pop("holes")
         cal = b.calendar
         if cal:
             from ..calendars.market import MarketCalendar
             MarketCalendar.from_dict(cal)
         m = hub.data.save(b.name, b.kind, cols, rep, {"source": b.source, "rights": b.rights, "signed_by_source": b.signed_by_source, "delay_s": b.delay_s, "contracts": b.contracts, "calendar": cal, "sequence_contiguous": b.sequence_contiguous, "fictive": b.fictive, "provenance": p.name[-12:]}, b.dataset)
         p.unlink(missing_ok=True)
-        return {"ok": True, "report": rep, "dataset": m}
+        return {"ok": True, "report": {k: v for k, v in rep.items() if k != "holes"}, "dataset": m}
 
     @app.get("/datasets")
     def datasets():
@@ -825,7 +835,8 @@ def create_app(var: Path | None = None) -> FastAPI:
         """Séances, échéances choisies et changements d'échéance d'un jeu."""
         p, m = hub.data.plan(d), hub.data.meta(d)
         rp = [w for f in m["files"].get("trades", []) for w in f["report"]["warnings"]]
-        return {"agreement": hub.data.check_sides(d), "macro_events": len({x[1] for x in m.get("macro_messages") or []}), "macro_note": m.get("macro_note", ""), "gex": {r: len(c.options) for r, c in hub.data.gex_chains(d).items()}, "corrected": any("corrig" in w or "annul" in w for w in rp), "contracts": {r: {str(k): v for k, v in m.items()} for r, m in p["contracts"].items()}, "block": p["block"], "expiries": p["expiries"], "rolls": p["rolls"], "days": [str(x) for x in p["days"]]}
+        hs = [h for f in m["files"].get("trades", []) for h in f["report"].get("holes") or []] if m.get("sequence_contiguous") else []
+        return {"holes": {"n": len(hs), "missing": sum(h[4] for h in hs), "days": sorted({str(ny_date(h[3])) for h in hs})}, "agreement": hub.data.check_sides(d), "macro_events": len({x[1] for x in m.get("macro_messages") or []}), "macro_note": m.get("macro_note", ""), "gex": {r: len(c.options) for r, c in hub.data.gex_chains(d).items()}, "corrected": any("corrig" in w or "annul" in w for w in rp), "contracts": {r: {str(k): v for k, v in m.items()} for r, m in p["contracts"].items()}, "block": p["block"], "expiries": p["expiries"], "rolls": p["rolls"], "days": [str(x) for x in p["days"]]}
 
     @app.delete("/datasets/{d}")
     def ds_del(d: str):
@@ -840,7 +851,7 @@ def create_app(var: Path | None = None) -> FastAPI:
         T = {"transactions": "event_time_utc,received_at_utc,venue,instrument_id,sequence,trade_id,price,quantity,aggressor_side,flags\n2026-03-17T14:30:00.120Z,2026-03-17T14:30:00.140Z,CME,MESM6,1,T1,6900.25,3,BUY,\n",
              "cotations": "event_time_utc,received_at_utc,instrument_id,sequence,best_bid,bid_size,best_ask,ask_size\n2026-03-17T14:30:00.100Z,2026-03-17T14:30:00.120Z,MESM6,1,6900.00,12,6900.25,9\n",
              "bougies": "start_utc,end_utc,instrument_id,timeframe,open,high,low,close,volume,is_final\n2026-03-17T14:30:00Z,2026-03-17T14:31:00Z,MESM6,1,6900.00,6901.25,6899.75,6901.00,640,true\n",
-             "macro": "event_id;family;title;period;unit;transform;scheduled;timezone;source;country;kind;instruments;previous;previous_revised;consensus;consensus_at;label;known_at;value;official_at;received_at;conference;conference_end\ncpi-exemple;CPI;CPI mensuel (exemple);mars 2026;%;variation mensuelle CVS;2026-04-14T08:30;America/New_York;https://www.bls.gov;US;major;MES|MNQ|MGC;0.2;0.3;0.3;2026-04-13T12:00;estimation personnelle;2026-01-05T09:00;0.4;2026-04-14T08:30:00;2026-04-14T08:30:02;;\n",
+             "macro": "event_id;family;title;period;unit;transform;scheduled;timezone;source;country;kind;instruments;previous;previous_revised;consensus;consensus_at;label;known_at;value;official_at;received_at;conference;conference_end;precision;provider_id;provider_estimate;link\ncpi-exemple;CPI;CPI mensuel (exemple);mars 2026;%;variation mensuelle CVS;2026-04-14T08:30;America/New_York;https://www.bls.gov;US;major;MES|MNQ|MGC;0.2;0.3;0.3;2026-04-13T12:00;estimation personnelle;2026-01-05T09:00;0.4;2026-04-14T08:30:00;2026-04-14T08:30:02;;;minute;;;https://www.bls.gov/schedule/news_release/\n",
              "series": "series_id,label,theme,unit,period,value,source\nPCE_M,PCE mensuel (exemple),inflation,%,2026-02,0.3,tableau importé\n",
              "options": "option_id,kind,strike,expiry,timezone,multiplier,style,open_interest,oi_date,oi_available_at,implied_volatility,rate,gamma,gamma_unit,value_time,net_dealer,net_method,net_time,source_contract,underlying,underlying_time\nESM6-C6900,C,6900,2026-03-20T16:00,America/New_York,50,european,1200,2026-03-16,2026-03-17T07:00,0.16,0.04,,,2026-03-17T09:59,,,,ESM6,6898.5,2026-03-17T09:59\n",
              "flux": "type,event_time,received_at,instrument,sequence,trade_id,price,quantity,side\nQ,2026-03-17T14:30:00.100Z,,MES-DEMO,1,6900.00,12,6900.25,9\nT,2026-03-17T14:30:00.120Z,,MES-DEMO,2,T1,6900.25,3,BUY\n"}
@@ -946,7 +957,7 @@ def create_app(var: Path | None = None) -> FastAPI:
     @app.get("/macro/releases")
     def macro_releases():
         """Publications officielles reçues."""
-        return {"news": hub.common.news(), "sync": hub.sync}
+        return {"news": [{**x, "source": MS.feed_name(x["feed"])} for x in hub.common.news()], "sync": hub.sync}
 
     @app.get("/macro/series")
     def macro_series(ids: str = "", how: Literal["niveau", "mensuel", "annuel", "variation"] = "niveau"):
@@ -955,6 +966,9 @@ def create_app(var: Path | None = None) -> FastAPI:
         L = hub.common.series_list()
         meta = {k: {"label": v[0], "theme": v[1], "unit": v[2], "freq": v[3], "sa": v[4], "source": "BLS", "link": f"https://data.bls.gov/timeseries/{k}"} for k, v in MS.SERIES.items()}
         meta |= {k: {"label": v[0], "theme": v[1], "unit": "%", "freq": "quotidien", "sa": None, "source": "Trésor US", "link": "https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics"} for k, v in MS.TREASURY.items()}
+        meta |= {k: {"label": v[0], "theme": "Fed", "unit": "%", "freq": "quotidien", "sa": None, "source": "Fed de New York", "link": "https://www.newyorkfed.org/markets/reference-rates/effr"} for k, v in MS.NYFED.items()}
+        have = {x["id"] for x in L}
+        meta |= {k: {"label": v, "theme": "autres banques centrales", "unit": "%", "freq": "quotidien", "sa": None, "source": "BCE", "link": "https://data.ecb.europa.eu/data/datasets/FM/FM.D.U2.EUR.4F.KR.DFR.LEV"} for k, v in MS.ECB.items() if k in have or "ecb_rates" in hub.fetch.enabled}
         meta |= hub.common.series_meta()
         for k, (_, _, _, freq, sa, page) in FED.items():
             if "FED_" + k in meta:
@@ -962,9 +976,8 @@ def create_app(var: Path | None = None) -> FastAPI:
         for k, v in BEA.items():
             if "BEA_" + k in meta:
                 meta["BEA_" + k] |= {"freq": v[3], "sa": True, "link": "https://apps.bea.gov/iTable/?reqid=19&step=4&isuri=1&nipa_table_list=1&categories=flatfiles"}
-        have = {x["id"] for x in L}
         stale = {k: x["stale"] for k, x in zip([y["id"] for y in hub.fetch.status()], hub.fetch.status())}
-        old = {"BLS": stale["bls_api"], "Trésor US": stale["ust_nominal"]}
+        old = {"BLS": stale["bls_api"], "Trésor US": stale["ust_nominal"], "Fed de New York": stale["nyfed_effr"], "BCE": stale["ecb_rates"]}
         out, applied = {}, {}
         for i in filter(None, ids.split(",")):
             if i in ("SPREAD_10_2", "BREAKEVEN_10"):
@@ -974,7 +987,8 @@ def create_app(var: Path | None = None) -> FastAPI:
                 h, pts = applicable(rows, (meta.get(i) or {}).get("unit") or "", how)
                 out[i], applied[i] = MS.transform(rows, h, pts), {"how": h, "points": pts}
         return {"available": [{**x, **meta.get(x["id"], {"theme": "import", "unit": "", "freq": "", "sa": None}), "stale": old.get(x["source"], False)} for x in L], "derived": [{"id": "SPREAD_10_2", "label": "Écart 10 ans moins 2 ans", "unit": "points de base", "theme": "taux nominaux"}, {"id": "BREAKEVEN_10", "label": "Compensation d'inflation 10 ans (approchée)", "unit": "%", "theme": "taux réels"}],
-                "expected": [{"id": k, **v} for k, v in meta.items() if k not in {x["id"] for x in L}], "unavailable": [dict(zip(("label", "theme", "how", "link"), u)) for u in MS.UNAVAILABLE if u[4] not in have], "data": out, "applied": applied}
+                "expected": [{"id": k, **v} for k, v in meta.items() if k not in {x["id"] for x in L}], "unavailable": [dict(zip(("label", "theme", "how", "link"), u)) for u in MS.UNAVAILABLE if u[4] not in have], "data": out, "applied": applied,
+                "notice": MS.NYFED_NOTICE if have & set(MS.NYFED) else None}
 
     @app.post("/macro/sync")
     def macro_sync(auto_min: int | None = None, run: bool = True):
@@ -996,6 +1010,15 @@ def create_app(var: Path | None = None) -> FastAPI:
         """Contact facultatif, conservé sur ce poste et transmis au seul BLS, dont le site refuse les programmes anonymes."""
         hub.common.set("macro_contact", hub.fetch.set_contact(b.contact))
         return {"contact": hub.fetch.contact}
+
+    @app.post("/macro/sources/{sid}/enable")
+    def macro_enable(sid: str, on: bool = True):
+        """Active ou désactive une source en option (BCE, Banque d'Angleterre). Désactivée, elle n'est plus jamais contactée ; les données reçues restent."""
+        if not MS.BY_ID[sid].get("optional"):
+            raise HTTPException(422, "Cette source n'est pas une option")
+        hub.fetch.enabled = hub.fetch.enabled | {sid} if on else hub.fetch.enabled - {sid}
+        hub.common.set("macro_options", sorted(hub.fetch.enabled))
+        return {"enabled": sorted(hub.fetch.enabled)}
 
     @app.post("/macro/sources/{sid}/reset")
     def macro_reset(sid: str):
@@ -1065,7 +1088,7 @@ def create_app(var: Path | None = None) -> FastAPI:
             for i, st in rt.eng.states.items():
                 rows.append({"mode": m, "inst": i, "contract": st.contract_id, "provider": "Générateur MACROFLOW" if rt.src.get("type") == "scenario" else "Import local" if rt.src.get("type") == "dataset" else "Fichier local en continu", "status": "DÉMO" if rt.fictive else "HISTORIQUE" if rt.src.get("type") == "dataset" else "DIFFÉRÉ" if rt.src.get("delay_s") else "NON VÉRIFIÉ",
                              "depth": "transactions signées + meilleures cotations" if st.signed else "bougies OHLCV", "feed": st.status, "last": max(x for x in (st.last_recv, st.q_recv, 0) if x is not None) or None, "now": rt.eng.now, "queue": 0 if rt.tail else None, "delay": 0 if rt.fictive else rt.src.get("delay_s"), "issues": st.issues,
-                             "message": "réception confirmée" if st.last_recv else "connecté sans message vérifié", "authorization": "données fictives" if rt.fictive else "droits déclarés" if rt.src.get("type") == "dataset" and hub.data.meta(rt.src["key"]).get("rights") else "non confirmée",
+                             "message": ("réception confirmée" if st.last_recv else "connecté sans message vérifié") + {"calme": ", actif calme", "muet": ", silence de tous les actifs"}.get(rt.eng.quiet(i) if st.last_recv else None, ""), "authorization": "données fictives" if rt.fictive else "droits déclarés" if rt.src.get("type") == "dataset" and hub.data.meta(rt.src["key"]).get("rights") else "non confirmée",
                              "catchup": "sans objet" if not rt.tail else "à jour" if rt.tail.backlog == 0 else f"{rt.tail.backlog} octets à lire", "lost": st.issues.get("trou de séquence", 0) + st.issues.get("séquence hors ordre", 0)})
         return {"market": rows, "imports": _imports(), "macro": hub.fetch.status(), "contact": hub.fetch.contact, "sync": hub.sync, "allowed_domains": sorted(MS.ALLOWED), "contacted": sorted(hub.fetch.contacted), "datasets": hub.data.list(),
                 "real_time": "Aucune source gratuite, officielle et autorisée de transactions CME ou COMEX en temps réel n'a été identifiée. Aucune n'est donc activée."}
@@ -1096,9 +1119,7 @@ def create_app(var: Path | None = None) -> FastAPI:
         """Vérifie une source publique choisie, dans les limites de son quota."""
         t = time.perf_counter()
         try:
-            key = "CUSR0000SA0" if sid == "bls_api" else str(datetime.now(NY).year) if sid.startswith("ust") else ""
-            raw, _ = hub.fetch.get(sid, key, url=MS.BY_ID[sid]["url"] + key if sid == "bls_api" else None)
-            n = len(MS.decode_bls(raw)) if sid == "bls_api" else len(MS.decode_treasury(raw)) if sid.startswith("ust") else len(MS.decode_ics(raw)) if sid == "bls_ics" else len(MS.decode_rss(raw))
+            n = MS.probe(hub.fetch, sid)
             return {"ok": n > 0, "message": f"Réception confirmée : {n} élément(s) décodé(s)", "ms": round(1000 * (time.perf_counter() - t))}
         except MS.SourceError as e:
             return {"ok": False, "message": str(e), "ms": round(1000 * (time.perf_counter() - t))}
@@ -1351,9 +1372,13 @@ def read_macro_csv(p: Path):
             eid, title = str(r["event_id"]).strip()[:120], str(r["title"]).strip()[:200]
             if not eid or not title:
                 raise ValueError("event_id et title obligatoires")
-            t = g("scheduled")
-            if t is None:
+            raw, prec = str(r.get("scheduled") or "").strip(), (r.get("precision") or "").strip().lower()
+            if not raw:
                 raise ValueError("heure programmée manquante")
+            prec = prec or ("jour" if len(raw) <= 10 else "minute")
+            if prec not in ("minute", "approximatif", "jour"):
+                raise ValueError(f"precision « {prec} » inconnue : minute, approximatif ou jour")
+            t = parse_iso(raw[:10], NY, "scheduled") if prec == "jour" else g("scheduled")
             fam = (r.get("family") or MS.classify(title)[0]).strip()
             k = (r.get("kind") or MS.classify(title)[1]).strip()
             if k not in ("major", "fomc", "high", "low"):
@@ -1369,7 +1394,9 @@ def read_macro_csv(p: Path):
             conf = g("conference_end")
             if (r.get("conference") or "").strip().lower() in ("1", "oui", "true") or conf:
                 base["conference"] = True
-            e = {**base, "uid": eid, "precision": "minute", "link": base["source"] if base["source"].startswith("https://") else ""}
+            link = (r.get("link") or base["source"]).strip()
+            base |= {"precision": prec, "tz": z.key, "provider_id": (r.get("provider_id") or "").strip()[:120], "link": link if link.startswith("https://") else "", **({"provider_estimate": f("provider_estimate")} if r.get("provider_estimate") else {})}
+            e = {**base, "uid": eid}
             if c is not None:
                 e.update(consensus=c, consensus_at=ca, consensus_label=lab)
             ev.append(e)

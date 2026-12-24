@@ -2,7 +2,7 @@
 from __future__ import annotations
 from dataclasses import dataclass, field, asdict
 from ..config import words
-from ..timeutil import MIN, ny_date
+from ..timeutil import MIN, at, ny_date
 
 INF = 1 << 62
 
@@ -21,7 +21,8 @@ class MacroEvent:
     unit: str = ""                  # "%", "emplois", ...
     transform: str = ""             # "variation mensuelle CVS", ...
     scheduled: int | None = None
-    precision: str = "minute"       # minute | jour | approximatif
+    precision: str = "minute"       # minute | approximatif | jour (heure inconnue)
+    tz: str = "America/New_York"    # fuseau dans lequel la source donne l'horaire
     status: str = "prévu"           # prévu | publié | annulé | reporté | révisé
     known_at: int = 0
     official_at: int | None = None  # heure de publication vérifiée
@@ -85,7 +86,7 @@ class MacroEvent:
         elif kind == "cancel":
             self.status = "annulé"
         elif kind == "postpone":
-            self.status, self.scheduled = "reporté", d["scheduled"]
+            self.status, self.scheduled, self.precision = "reporté", d["scheduled"], d.get("precision", "minute")
         elif kind == "conference_end":
             self.conf_end = t
         elif kind == "manual_clear":
@@ -106,18 +107,20 @@ class MacroEvent:
             return None
         b, a = {"major": (cfg.macro_major_before, cfg.macro_major_after), "fomc": (cfg.macro_fomc_before, cfg.macro_fomc_after),
                 "high": (cfg.macro_high_before, cfg.macro_high_after)}[kind]
-        start = max(self.scheduled - b * MIN, self.known_at)
-        why = ""
+        vague = self.precision == "jour"                     # seule la date est connue : le jour entier reste incertain
+        m = cfg.macro_approx if self.precision == "approximatif" else 0
+        start = max(at(ny_date(self.scheduled), "00:00") if vague else self.scheduled - (b + m) * MIN, self.known_at)
+        why = "heure de publication inconnue" if vague else f"horaire approximatif, marge de {m} min" if m else ""
         if kind == "fomc" and self.conference:
             fin = self.conf_end if mode == "strict" else self.conf_end_sched
             end = fin + cfg.macro_fomc_conf_after * MIN if fin else None
             why = "" if fin else "fin de la conférence non confirmée"
-        elif mode == "calendar":
-            end = self.scheduled + a * MIN
-        elif self.received_at is not None:
-            end = max(self.scheduled, self.received_at) + a * MIN
+        elif self.received_at is not None and (mode != "calendar" or vague):
+            end, why = (self.received_at if vague or m else max(self.scheduled, self.received_at)) + a * MIN, ""
+        elif mode == "calendar" and not vague:
+            end = self.scheduled + (a + m) * MIN
         else:
-            end, why = None, "publication non reçue"
+            end, why = None, ", ".join(x for x in (why, "" if mode == "calendar" else "publication non reçue") if x)
         if self.manual_clear is not None and end is None:
             end, why = self.manual_clear, "levée manuelle documentée"
         return start, end, why
@@ -125,7 +128,7 @@ class MacroEvent:
     def as_dict(self):
         d = asdict(self)
         c = self.frozen_consensus()
-        d.update(consensus=c[1] if c else None, consensus_at=c[0] if c else None, consensus_label=c[2] if c else None,
+        d.update(consensus_uncertain=bool(c) and self.received_at is not None and self.official_at is None, consensus=c[1] if c else None, consensus_at=c[0] if c else None, consensus_label=c[2] if c else None,
                  surprise=self.surprise(), revision=self.revision())
         return d
 
@@ -177,7 +180,7 @@ class MacroBook:
         act = [w for w in ws if w[0] <= t < w[1]]
         nxt = min((e for e in self.events.values() if e.scheduled and e.scheduled > t and e.status != "annulé" and inst in e.instruments), key=lambda e: e.scheduled, default=None)
         out = {"blocked": bool(act), "until": None, "open_ended": False, "reason": "", "events": [w[2].event_id for w in act],
-               "next": None if nxt is None else {"event_id": nxt.event_id, "title": nxt.title, "scheduled": nxt.scheduled, "kind": nxt.kind, "in_s": (nxt.scheduled - t) // 1_000_000}}
+               "next": None if nxt is None else {"event_id": nxt.event_id, "title": nxt.title, "scheduled": nxt.scheduled, "precision": nxt.precision, "kind": nxt.kind, "in_s": (nxt.scheduled - t) // 1_000_000}}
         if act:
             end = max(w[1] for w in act)
             moved = True

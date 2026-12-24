@@ -181,7 +181,7 @@ def test_resume_du_matin_sans_invention(tmp_path):
     db, day = CommonDB(tmp_path / "c.sqlite"), date(2026, 12, 10)
     cfg = lambda **k: {r: effective(with_values(default_doc(), **k), r) for r in ROOTS}
     now = at(day, "07:00"); v = morning(db, cfg(), now)
-    assert v["sections"] == [] and v["missing"] == ["calendrier public", "séries du BLS", "taux du Trésor", "message officiel récent"]
+    assert v["sections"] == [] and v["missing"] == ["calendrier public", "séries du BLS", "taux du Trésor", "fourchette cible de la Fed", "message officiel récent"]
     ev = lambda u, t, d, h, **k: {"uid": u, "title": t, "scheduled": at(d, h), "precision": "minute", "status": "prévu", **k}
     db.calendar_put("BLS", [ev("a", "Consumer Price Index", day, "08:30"), ev("b", "Job Openings and Labor Turnover Survey", day, "10:00"), ev("c", "Producer Price Index", day + timedelta(1), "08:30"), ev("d", "Real Earnings", day, "10:00", status="annulé")])
     db.series_put("CUSR0000SA0", [{"period": "2026-10", "value": 200.0}, {"period": "2026-11", "value": 201.0}], "CPI, indice global CVS", "BLS")
@@ -198,7 +198,7 @@ def test_resume_du_matin_sans_invention(tmp_path):
     import time
     w = f(morning(db, cfg(), int(time.time() * 1e6)))["Révisions reçues depuis 35 jours"]
     assert [x["text"] for x in w] == ["Emploi non agricole, niveau, octobre 2026 : 1 000,0 puis 990,0, soit −10,0"] and w[0]["source"] == "BLS"
-    assert v["missing"] == ["taux du Trésor", "message officiel récent"]
+    assert v["missing"] == ["taux du Trésor", "fourchette cible de la Fed", "message officiel récent"]
 
 
 def test_laboratoire_bornes_drawdown_export(client):

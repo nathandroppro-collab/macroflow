@@ -2,7 +2,7 @@
 
 > Page écrite par `python scripts/generer_docs.py` à partir du code. Ne la modifiez pas à la main.
 
-117 paramètres. Chacun se règle dans l'**Atelier de stratégie**, globalement ou par actif. Le profil de premier démarrage est dans `config/global.json`, `config/MES.json`, `config/MNQ.json` et `config/MGC.json`.
+118 paramètres. Chacun se règle dans l'**Atelier de stratégie**, globalement ou par actif. Le profil de premier démarrage est dans `config/global.json`, `config/MES.json`, `config/MNQ.json` et `config/MGC.json`.
 
 **Quand un changement prend effet**
 
@@ -168,6 +168,7 @@ Les valeurs initiales sont des hypothèses de recherche, ni optimales ni promess
 | `macro_high_after` | Autres annonces élevées : après | 5 | 5 | 5 | 0 à 240 | minutes | Délai de prudence après ces annonces. |
 | `macro_flat_before` | Variante : clôture préventive | non | non | non | — | — | Ferme les positions au début d'une suspension. À comparer en laboratoire. |
 | `macro_spread_ok_s` | Spread conforme avant reprise | 30 | 30 | 30 | 0 à 600 | secondes | Durée pendant laquelle le spread doit rester conforme après une suspension. |
+| `macro_approx` | Horaire approximatif : marge ajoutée | 15 | 15 | 15 | 0 à 120 | minutes | Ajoutée avant et après une annonce dont la source ne garantit pas l'heure. Quand seule la date est connue, les entrées restent suspendues jusqu'à la réception ou une levée manuelle. |
 | `macro_add` | Annonces ajoutées au filtre | aucun | aucun | aucun | — | familles ou mots du titre, séparés par des virgules | Une annonce secondaire citée ici suspend les entrées de cet actif comme une annonce élevée. Exemple : STOCKS, pétrole. Vide par défaut. |
 | `macro_skip` | Annonces retirées du filtre | aucun | aucun | aucun | — | familles ou mots du titre, séparés par des virgules | Une annonce citée ici ne suspend plus les entrées de cet actif, même majeure. À réserver aux comparaisons. Vide par défaut. |
 

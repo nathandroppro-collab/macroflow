@@ -140,6 +140,7 @@ PARAMS: list[P] = [
     P("macro_high_after", "macro", "Autres annonces élevées : après", 5, 0, 240, "minutes"),
     P("macro_flat_before", "macro", "Variante : clôture préventive", False, help="Ferme les positions au début d'une suspension. À comparer en laboratoire."),
     P("macro_spread_ok_s", "macro", "Spread conforme avant reprise", 30, 0, 600, "secondes"),
+    P("macro_approx", "macro", "Horaire approximatif : marge ajoutée", 15, 0, 120, "minutes"),
     P("macro_add", "macro", "Annonces ajoutées au filtre", "", unit="familles ou mots du titre, séparés par des virgules"),
     P("macro_skip", "macro", "Annonces retirées du filtre", "", unit="familles ou mots du titre, séparés par des virgules"),
     # Analyse ------------------------------------------------------------------------------------
@@ -178,6 +179,7 @@ _HELP = {
     "fp_row_ticks": 'Regroupe les prix du Footprint. Une rangée plus large lisse les déséquilibres.',
     "fp_min_dominant": "Volume agressif minimal du côté dominant pour qu'un déséquilibre soit retenu.",
     "exhaust_pct": "Au sommet d'une barre close sous sa rangée haute, les achats agressifs se tarissent ; au creux, ce sont les ventes. Information facultative, sans effet sur le score ni sur les entrées.",
+    "macro_approx": "Ajoutée avant et après une annonce dont la source ne garantit pas l'heure. Quand seule la date est connue, les entrées restent suspendues jusqu'à la réception ou une levée manuelle.",
     "macro_add": "Une annonce secondaire citée ici suspend les entrées de cet actif comme une annonce élevée. Exemple : STOCKS, pétrole. Vide par défaut.",
     "macro_skip": "Une annonce citée ici ne suspend plus les entrées de cet actif, même majeure. À réserver aux comparaisons. Vide par défaut.",
     "costs_confirmed": "À cocher après avoir saisi vos frais complets et votre marge réels. Sinon, tout test sur données importées est étiqueté « coûts supposés », donc non représentatif d'un compte.",
@@ -279,14 +281,27 @@ class Eff(dict):
     __getattr__ = dict.__getitem__
 
 
+OWN = ("seance", "execution")                # propres à chaque actif, même dans une configuration commune
+
+
+def common_doc(doc: dict) -> dict:
+    """Réglages étudiés, mais seuils du MES pour les trois actifs. À coûts et séances identiques, l'écart mesure la seule personnalisation."""
+    d = copy.deepcopy(doc)
+    for k in {k for r in ROOTS for k in doc["overrides"][r] if BY_KEY[k].family not in OWN}:
+        d["global"][k] = doc["overrides"]["MES"].get(k, doc["global"][k])
+        for r in ROOTS:
+            d["overrides"][r].pop(k, None)
+    return d
+
+
 def default_doc(name="Bac à sable", common=False) -> dict:
-    """common=True : configuration commune (valeurs MES partout), pour mesurer l'intérêt de la personnalisation."""
+    """common=True : seuils communs (valeurs MES partout). Séances et coûts restent propres à chaque actif."""
     g, ov = {}, {r: {} for r in ROOTS}
     for p in PARAMS:
         if isinstance(p.default, dict):
             g[p.key] = p.default["MES"]
             for r in ROOTS:
-                if p.default[r] != p.default["MES"] and (not common or p.family == "seance"):
+                if p.default[r] != p.default["MES"] and (not common or p.family in OWN):
                     ov[r][p.key] = p.default[r]
         else:
             g[p.key] = p.default

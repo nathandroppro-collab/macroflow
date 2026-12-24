@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 from ..economic_series.series import SERIES, curve_metrics, transform
 from ..timeutil import MIN, NY, PARIS, at, from_us, hm, ny_date
+from ..macro_releases.sources import feed_name
 from .model import MacroEvent
 
 MONTH = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
@@ -11,7 +12,7 @@ HEAD = (("CUSR0000SA0", "mensuel", "% sur un mois", "CPI global CVS"), ("CUUR000
         ("BEA_DPCERG", "annuel", "% sur un an", "PCE"), ("BEA_DPCCRG", "mensuel", "% sur un mois", "PCE sous-jacent"), ("BEA_DPCCRG", "annuel", "% sur un an", "PCE sous-jacent"),
         ("WPSFD4", "mensuel", "% sur un mois", "PPI, demande finale CVS"), ("CES0000000001", "variation", "milliers sur un mois", "Créations d'emplois non agricoles"), ("LNS14000000", "niveau", "%", "Taux de chômage"), ("CES0500000003", "mensuel", "% sur un mois", "Salaire horaire moyen"),
         ("JTS000000000000000JOL", "niveau", "milliers", "Offres d'emploi JOLTS"), ("FED_IP.B50001.S", "mensuel", "% sur un mois", "Production industrielle CVS"), ("BEA_A191RL", "trimestre", "% en rythme annuel", "PIB réel"))
-DAILY = (("FED_RIFSPFF_N.B", "Taux effectif des Fed Funds"), ("UST2Y", "Rendement US 2 ans"), ("UST10Y", "Rendement US 10 ans"), ("TIPS10Y", "Rendement réel US 10 ans"))
+DAILY = (("UST2Y", "Rendement US 2 ans"), ("UST10Y", "Rendement US 10 ans"), ("TIPS10Y", "Rendement réel US 10 ans"))
 
 
 def fr(x: float, n: int = 1, sign: bool = False) -> str:
@@ -26,9 +27,9 @@ def period(p: str) -> str:
 
 def slots(e: dict, cfgs: dict) -> list[str]:
     """Créneaux de suspension prévus pour une annonce publique, actif par actif, selon les réglages actifs."""
-    if e.get("precision") == "jour" or e.get("status") in ("annulé", "CANCELLED"):
+    if e.get("status") in ("annulé", "CANCELLED"):
         return []
-    x = MacroEvent(e["uid"], e.get("family", "AUTRE"), e["title"], kind=e.get("kind", "low"), scheduled=e["scheduled"])
+    x = MacroEvent(e["uid"], e.get("family", "AUTRE"), e["title"], kind=e.get("kind", "low"), scheduled=e["scheduled"], precision=e.get("precision", "minute"))
     d, out = ny_date(e["scheduled"]), {}
     for r, c in cfgs.items():
         w = x.window(c)
@@ -36,8 +37,10 @@ def slots(e: dict, cfgs: dict) -> list[str]:
             continue
         a, b = at(d, c.first_entry), at(d, c.last_entry)
         after = {"major": c.macro_major_after, "fomc": c.macro_fomc_after, "high": c.macro_high_after}[x.level(c)]
-        end, strict = e["scheduled"] + after * MIN, c.macro_filter == "strict"
-        if w[0] >= b:
+        end, strict = e["scheduled"] + (after + (c.macro_approx if x.precision == "approximatif" else 0)) * MIN, c.macro_filter == "strict"
+        if x.precision == "jour":
+            k = "entrées suspendues toute la séance : heure inconnue, levée à la réception ou à la main"
+        elif w[0] >= b:
             k = "après la dernière entrée, sans effet"
         elif end <= a:
             k = f"sans effet si le chiffre est reçu avant {hm(a)}, sinon suspension jusqu'à sa réception ou une levée manuelle" if strict else "avant la première entrée, sans effet"
@@ -55,7 +58,7 @@ def morning(common, cfgs: dict, now: int) -> dict:
     today = [e for e in live if ny_date(e["scheduled"]) == day]
 
     def line(e, long=False):
-        when = "heure non précisée" if e.get("precision") == "jour" else f"{hm(e['scheduled'])} New York, {hm(e['scheduled'], PARIS)} Paris"
+        when = "heure inconnue" if e.get("precision") == "jour" else ("vers " if e.get("precision") == "approximatif" else "") + f"{hm(e['scheduled'])} New York, {hm(e['scheduled'], PARIS)} Paris"
         d = ny_date(e["scheduled"])
         return {"text": (f"{d:%d/%m}, " if long else "") + f"{when} : {e['title']}", "detail": slots(e, cfgs), "source": e["source"], "at": e.get("received")}
     L = [line(e) for e in today]
@@ -70,6 +73,16 @@ def morning(common, cfgs: dict, now: int) -> dict:
         if rows:
             x = rows[-1]
             V.append({"text": f"{lab} : {fr(x['value'], 0 if unit.startswith('milliers') else 1, how != 'niveau')} {unit} " + (f"au {(int(x['period'][5:7]) + 2) // 3}e trimestre {x['period'][:4]}".replace("1e ", "1er ") if how == "trimestre" else f"en {period(x['period'])}"), "detail": [], "source": "BLS" if k in SERIES else "BEA, fichier importé" if k.startswith("BEA_") else "Réserve fédérale, fichier importé", "at": raw[x["period"]]["received"]})
+    lo, hi, ef = (common.series_get(k) for k in ("NYF_TARGET_LOW", "NYF_TARGET_HIGH", "NYF_EFFR"))
+    if lo and hi and ef and lo[-1]["period"] == hi[-1]["period"]:
+        a, b, since = lo[-1]["value"], hi[-1]["value"], hi[-1]["period"]
+        for x, y in zip(reversed(lo), reversed(hi)):
+            if (x["period"], x["value"], y["value"]) != (y["period"], a, b):
+                break
+            since = x["period"]
+        V.append({"text": f"Fourchette cible des Fed Funds : {fr(a, 2)} à {fr(b, 2)} % au {period(hi[-1]['period'])}" + (f", en vigueur depuis le {period(since)}" if since != lo[0]["period"] else "") + f" ; taux effectif {fr(ef[-1]['value'], 2)} % au {period(ef[-1]['period'])}", "detail": [], "source": "Fed de New York", "at": max(hi[-1]["received"], ef[-1]["received"])})
+    elif r := common.series_get("FED_RIFSPFF_N.B"):
+        V.append({"text": f"Taux effectif des Fed Funds : {fr(r[-1]['value'], 2)} % au {period(r[-1]['period'])}", "detail": [], "source": "Réserve fédérale, fichier importé", "at": r[-1]["received"]})
     for k, lab in DAILY:
         r = common.series_get(k)
         if len(r) > 1:
@@ -80,6 +93,6 @@ def morning(common, cfgs: dict, now: int) -> dict:
     S.append({"title": "Dernières valeurs reçues", "lines": V})
     S.append({"title": "Révisions reçues depuis 35 jours", "lines": [{"text": f"{x['label']}, {period(x['period'])} : {fr(x['old'], 1)} puis {fr(x['value'], 1)}, soit {fr(x['value'] - x['old'], 1, True)}", "detail": [], "source": x["source"], "at": x["received"]} for x in common.series_revisions(now / 1e6 - 35 * 86400)[:8]]})
     N = [n for n in common.news_recent(now - 3 * 86400 * 1_000_000)][:5]
-    S.append({"title": "Messages officiels des trois derniers jours", "lines": [{"text": n["title"], "detail": [], "source": "Réserve fédérale" if n["feed"].startswith("fed") else "BLS", "at": n["published"] / 1e6, "link": n["link"]} for n in N]})
-    miss = ([] if cal else ["calendrier public"]) + ([] if any(common.series_get(k) for k in SERIES) else ["séries du BLS"]) + ([] if common.series_get("UST10Y") else ["taux du Trésor"]) + ([] if N else ["message officiel récent"])
+    S.append({"title": "Messages officiels des trois derniers jours", "lines": [{"text": n["title"], "detail": [], "source": feed_name(n["feed"]), "at": n["published"] / 1e6, "link": n["link"]} for n in N]})
+    miss = ([] if cal else ["calendrier public"]) + ([] if any(common.series_get(k) for k in SERIES) else ["séries du BLS"]) + ([] if common.series_get("UST10Y") else ["taux du Trésor"]) + ([] if hi else ["fourchette cible de la Fed"]) + ([] if N else ["message officiel récent"])
     return {"generated": now, "day": str(day), "weekday": from_us(now, NY).weekday(), "sections": [s for s in S if s["lines"]], "missing": miss, "filter": next(iter(cfgs.values())).macro_filter}

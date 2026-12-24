@@ -2,12 +2,12 @@
 from __future__ import annotations
 import time, copy
 from datetime import timedelta, date
-from ..config import effective, default_doc, validate, digest, with_values
+from ..config import effective, default_doc, common_doc, validate, digest, with_values
 from ..instruments import ROOTS, SPECS
 from ..timeutil import MIN, SEC, at
 from ..engine.core import Engine
 from ..engine import factory as F
-from ..market_data.state import InstrumentState, TFS
+from ..market_data.state import InstrumentState, TFS, whole
 from ..macro_calendar.model import MacroBook
 from ..adapters import synthetic as syn
 from .metrics import summarize, breakdown, underwater
@@ -100,6 +100,8 @@ def warm_from_dataset(ds, dsid, root, contract, days, doc, cal, view="observed")
         if (tk is None or not len(tk.tt)) and not rows:
             continue
         st.open_session(w)
+        for h in ds.holes(dsid, root, contract, w.start, w.end):
+            st.partial.update(range(max(w.start, h[2] // MIN * MIN), h[3] // MIN * MIN + 1, MIN))
         if tk is not None and len(tk.tt):
             syn.load_minutes(st, tk)
         for r in rows:
@@ -245,7 +247,7 @@ def plan_neighbors(base):
 
 
 def plan_personal(base):
-    return [dict(base, label="Seuils par actif"), dict(base, label="Configuration commune (valeurs MES)", doc=default_doc(common=True))]
+    return [dict(base, label="Seuils par actif"), dict(base, label="Seuils communs (valeurs MES), mêmes coûts", doc=common_doc(base["doc"]))]
 
 
 def split_dates(days):
@@ -298,8 +300,9 @@ def collect_examples(s, horizon: int, progress=None, gex=False):
                 wait.remove(w)
                 st = eng.states[w["r"]]
                 ses = st.cur or st.sessions[-1]
-                m = next((x for x in reversed(ses.minutes) if x.end == w["end"]), None)
-                if m and not m.empty and ses.contract_id == w["c"]:
+                seg = [x for x in ses.minutes if w["t"] <= x.start < w["end"]]
+                if len(seg) == (w["end"] - w["t"]) // MIN and whole(seg) and ses.contract_id == w["c"]:      # ni interruption, ni changement d'échéance
+                    m = seg[-1]
                     rows[w["r"]].append({"t": w["t"], "end": w["end"], "day": str(ses.day), "x": w["x"], "g": w["g"], "y": SCEN.index(outcome(w["p0"], w["b"], m.c))})
         for r in fresh:
             st = eng.states[r]

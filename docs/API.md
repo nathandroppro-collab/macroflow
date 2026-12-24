@@ -297,6 +297,10 @@ Paramètres : `auto_min` (entier ou nul), `run` (booléen)
   
 Corps : [ContactIn](#contactin)
 
+**POST /macro/sources/{sid}/enable** : Active ou désactive une source en option (BCE, Banque d'Angleterre). Désactivée, elle n'est plus jamais contactée ; les données reçues restent.
+  
+Paramètres : `sid` (texte, obligatoire), `on` (booléen)
+
 **POST /macro/sources/{sid}/reset** : Réactive une source arrêtée après vérification de ses conditions.
   
 Paramètres : `sid` (texte, obligatoire)
@@ -555,11 +559,11 @@ Réponse 200 :
 {
  "name": "MACROFLOW",
  "version": "2.3.0",
- "pid": 5735,
+ "pid": 29163,
  "status": "ok",
- "uptime_s": 4,
+ "uptime_s": 5,
  "memory_mb": 313,
- "cpu_s": 4.99,
+ "cpu_s": 6.53,
  "python": "3.12.3",
  "os": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
  "cpu": 4,
@@ -577,7 +581,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-a6121b",
+ "run": "demo-demo-8d26e5",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -673,11 +677,11 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-1464a17744"
+ "id": "A-243ebf8841"
 }
 ```
 
-### GET /analyses/A-1464a17744
+### GET /analyses/A-243ebf8841
 
 Lecture du résultat.
 
@@ -685,7 +689,7 @@ Réponse 200 :
 
 ```json
 {
- "id": "A-1464a17744",
+ "id": "A-243ebf8841",
  "status": "terminée",
  "stage": 3,
  "stages": [
@@ -693,18 +697,18 @@ Réponse 200 :
   "… 3 autres"
  ],
  "mode": "demo",
- "run": "demo-demo-a6121b",
+ "run": "demo-demo-8d26e5",
  "t_ref": 1773756000100001,
  "badge": {
   "text": "DÉMO FICTIVE",
   "kind": "demo"
  },
  "fictive": true,
- "config": "77d3245ae3ed",
+ "config": "7961001a37ce",
  "model_config": "1d381b446f3f",
  "score_version": "A4-1",
  "include_gex": false,
- "first_ms": 2.8033,
+ "first_ms": 4.2159,
  "…": "6 autres champs"
 }
 ```
@@ -757,7 +761,7 @@ Réponse 200 :
 {
  "mode": "demo",
  "mode_label": "Démo",
- "run": "demo-demo-a6121b",
+ "run": "demo-demo-8d26e5",
  "source": {
   "type": "scenario",
   "key": "demo"
@@ -792,7 +796,7 @@ Réponse 200 :
 ```json
 [
  {
-  "order_id": "O:demo-demo-a6121b:MES:A:L:1773756120:E",
+  "order_id": "O:demo-demo-8d26e5:MES:A:L:1773756120:E",
   "inst": "MES",
   "role": "entry",
   "side": 1,
@@ -804,7 +808,7 @@ Réponse 200 :
   "t_active": 1773756240250000,
   "t_expire": 1773756360000000,
   "trade_id": null,
-  "intent_id": "I:demo-demo-a6121b:MES:A:L:1773756120",
+  "intent_id": "I:demo-demo-8d26e5:MES:A:L:1773756120",
   "status": "accepté",
   "…": "5 autres champs"
  }
@@ -818,7 +822,7 @@ Réponse 200 :
 ```json
 [
  {
-  "signal_id": "demo-demo-a6121b:MES:A:L:1773756120",
+  "signal_id": "demo-demo-8d26e5:MES:A:L:1773756120",
   "inst": "MES",
   "strat": "A",
   "side": 1,
@@ -845,7 +849,7 @@ Requête :
 
 ```json
 {
- "token": "a98f6e2e23c84424beef5710153b3f97.csv",
+ "token": "81e3048ae26b4e6dae003aad6ec9e54e.csv",
  "kind": "trades",
  "mapping": {
   "event_time_utc": "event_time_utc",
@@ -894,12 +898,18 @@ Réponse 200 :
     "signed_pct": 98.65
    }
   },
-  "signed_pct": 98.65
+  "signed_pct": 98.65,
+  "sequence": {
+   "numbered": 12,
+   "gaps": 0,
+   "missing": 0,
+   "declared": false
+  }
  },
  "dataset": {
-  "id": "petit-jeu-e41ca6",
+  "id": "petit-jeu-4d7ada",
   "name": "petit jeu",
-  "created": 1798111698.445,
+  "created": 1798115959.1499,
   "files": {
    "trades": [
     {
@@ -915,7 +925,7 @@ Réponse 200 :
       "contracts": [
        "MES-DEMO"
       ],
-      "…": "3 autres champs"
+      "…": "4 autres champs"
      }
     }
    ]
@@ -926,7 +936,7 @@ Réponse 200 :
   "signed_by_source": true,
   "sequence_contiguous": false,
   "fictive": true,
-  "provenance": "153b3f97.csv",
+  "provenance": "6ec9e54e.csv",
   "level": "B",
   "capabilities": {
    "MES": {
@@ -1000,8 +1010,8 @@ Réponse 200 :
   "transform": "variation mensuelle CVS",
   "scheduled": 1773757800000000,
   "precision": "minute",
-  "status": "prévu",
-  "…": "26 autres champs"
+  "tz": "America/New_York",
+  "…": "28 autres champs"
  },
  "anchor": "official",
  "t0": null,
@@ -1053,11 +1063,12 @@ Réponse 200 :
    "source": "petit jeu · Exemple MACROFLOW",
    "status": "DÉMO",
    "detail": "niveau B, droits déclarés",
-   "received": 1798111698.445
+   "received": 1798115959.1499
   }
  ],
  "macro": [
   {
+   "optional": false,
    "id": "bls_api",
    "verified": null,
    "check": "Limites annoncées par le BLS (25 requêtes, 25 séries, 10 ans) retrouvées par recherche le 23/12/2026. Page off…",
@@ -1065,10 +1076,9 @@ Réponse 200 :
    "url": "https://api.bls.gov/publicAPI/v1/timeseries/data/",
    "mode": "JSON sans inscription",
    "cost": 0,
-   "limit": "25 requêtes par jour, 25 séries et 10 ans par requête",
-   "…": "15 autres champs"
+   "…": "17 autres champs"
   },
-  "… 6 autres"
+  "… 10 autres"
  ],
  "contact": "",
  "sync": {
@@ -1079,14 +1089,14 @@ Réponse 200 :
  },
  "allowed_domains": [
   "api.bls.gov",
-  "… 3 autres"
+  "… 7 autres"
  ],
  "contacted": [],
  "datasets": [
   {
-   "id": "petit-jeu-e41ca6",
+   "id": "petit-jeu-4d7ada",
    "name": "petit jeu",
-   "created": 1798111698.445,
+   "created": 1798115959.1499,
    "files": {
     "trades": [
      {
@@ -1102,7 +1112,7 @@ Réponse 200 :
        "contracts": [
         "MES-DEMO"
        ],
-       "…": "3 autres champs"
+       "…": "4 autres champs"
       }
      }
     ]

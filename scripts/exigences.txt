@@ -1,0 +1,327 @@
+# Une ligne par exigence du cahier des charges : exigence :: où la trouver :: preuves
+# Preuves : NN = assertion du chapitre 13 ; nom = test (sans « test_ ») ; nav:x = parcours dans un vrai navigateur ; doc:X = document ; reel:date = essai réel daté ; ci = machines neuves (Windows, macOS, Linux)
+# « ~ » en tête : dépend d'un accès externe. « - » : implémenté mais non exécuté. « ! » : à faire.
+
+## 01 | Mission et règles prioritaires
+Suivre un signal, de la transaction qui l'a déclenché jusqu'à son résultat net :: Marchés, Ordres et journal :: 15 16 nav:parcours executions_identifiees_et_transactions_distinctes
+Comprendre pourquoi un autre signal a été refusé :: « Pourquoi le bot attend-il ? », Prochain refus :: 16 nav:guide a_contexte_et_zone
+0 € à installer, utiliser et conserver : ni compte, ni clé, ni carte, ni essai, ni service payant :: partout :: 19 26 27 doc:GUIDE_0_EURO.md
+Aucun connecteur commercial dans le code, les dépendances ou les réglages :: requirements.txt, web/package.json :: 27
+Interface de données générique et remplaçable :: adapters/base.py :: interfaces_et_profil_en_fichiers
+Nom MACROFLOW dans les écrans, documents, commandes, exports et métadonnées :: partout :: nom_et_perimetre nav:parcours
+Accueil : « Explorer la démo », « Importer mes données », « Consulter la macro gratuite » :: premier lancement :: nav:parcours nav:guide
+Aucune synchronisation externe obligatoire :: partout :: 19 25
+Origine et heure de chaque mesure affichées :: fiches, Sources et latence :: 28 nav:ecrans
+Source indisponible ou conditions modifiées : arrêt, explication, import local, aucune valeur inventée :: Sources et latence :: 26 resume_du_matin_sans_invention
+Frais et capital fictifs présentés comme hypothèses, jamais comme une somme à payer :: atelier, fiche des contrats :: 27 fiche_des_contrats couts_supposes_signales
+« Analyser maintenant » dès le premier écran, hausse, baisse et range séparés :: barre persistante :: 28 nav:parcours
+Interrupteur « Inclure le GEX dans l'analyse » dès le premier écran, éteint par défaut :: barre persistante :: 35 nav:parcours
+Libellés et aide en français, noms techniques des paramètres en anglais :: atelier, PARAMETRES.md :: 34 messages_d_import_en_francais doc:PARAMETRES.md
+
+## 02 | Mandat et modes
+Démo synthétique à graine fixe, badge permanent « DONNÉES FICTIVES » :: mode Démo :: 15 19 nav:parcours
+Replay bougie par bougie ou transaction par transaction :: mode Replay :: 15 nav:parcours long_jeu_importable
+Backtest déterministe, portefeuille et chaque actif :: Laboratoire :: 15 etude_macro_et_reactions laboratoire_bornes_drawdown_export
+Simulation en continu, au rythme de l'horloge, sur scénario ou fichier local :: Simulation continue :: fichier_continu_et_reprise flux_autorisation_et_rattrapage
+Badges « SYNTHÉTIQUE » et « REPLAY » conservés à 1× :: barre persistante :: 14 19 nav:interactions
+Données, comptes, ordres et statistiques isolés par mode :: une base par mode :: 25 arret_du_programme_et_reprise
+« Démarrer le bot » ne démarre que la simulation ; aucune passerelle réelle, aucun mot de passe :: barre persistante :: 19 27 securite_locale
+Observation : explique sans ouvrir de position :: atelier, politique :: mode_assiste_et_observation
+Assisté : confirmation exigée, proposition périmée invalidée :: atelier, politique :: mode_assiste_et_observation nav:interactions
+Automatique : chaque ordre conforme est simulé, même contrôle du risque pour les trois politiques :: atelier, politique :: 13 mode_assiste_et_observation
+
+## 03 | Instruments et plateforme
+Cockpit local dans Chrome sous Windows, sans service cloud :: MACROFLOW.cmd :: 16 ci
+Ticks, valeurs du tick et du point de MES, MNQ et MGC :: fiche des contrats :: 7 fiche_des_contrats nav:ecrans
+Quantités entières, prix en ticks entiers, argent en cents :: moteur :: 7 8 12
+ES, NQ, GC, ETF, CFD et XAU/USD jamais confondus avec les micros :: import :: messages_d_import_en_francais chaine_d_options_d_un_autre_contrat
+Identifiant fournisseur, mois, dernière négociation, première notification, limites de séance :: Sources et latence, Contrats suivis :: fiche_des_contrats nav:ecrans
+Donnée critique absente : automatisation bloquée sur le contrat :: Contrats suivis :: fiche_des_contrats flux_differe_etiquete
+Contrats fictifs évidents MES-DEMO, MNQ-DEMO, MGC-DEMO :: démo :: 19
+Échéances admissibles listées, contrat au plus fort volume, deux séances de domination :: Imports, Échéances :: 11 changement_d_echeance_dans_un_jeu echeances_admissibles_listees
+Exclusion cinq jours de marché avant la première date limite, prioritaire ; passage forcé ; aucune échéance admissible :: Imports, Échéances :: 11 echeances_admissibles_listees
+Jamais de retour à une échéance plus ancienne, jamais de série ajustée, historique propre à la nouvelle échéance :: moteur :: 11 changement_d_echeance_dans_un_jeu
+Profils initiaux MES, MNQ et MGC, modifiables indépendamment :: config/, atelier :: valeurs_initiales_du_cahier_des_charges interfaces_et_profil_en_fichiers 34
+Comparaison avec une configuration commune, à coûts et séances égaux :: Laboratoire, Seuils par actif ou communs :: seuils_communs_a_couts_egaux
+Heures en America/New_York, calendrier fournisseur en America/Chicago accepté :: import :: 11 calendrier_fournisseur_a_chicago
+Fermeture anticipée : dernière entrée 20 minutes avant, sortie forcée 5 minutes avant :: moteur :: 11 calendrier_fournisseur_a_chicago
+Calendrier inconnu : automatisation bloquée ; la démo a son propre calendrier :: moteur :: 11 19
+~ Relecture directe des fiches de contrat sur le site du CME :: LIMITES.md :: doc:LIMITES.md
+
+## 04 | Contrat de données et qualité
+Temps en UTC, heure du marché et heure de Paris affichées, fuseaux IANA :: barre persistante :: 11 20 nav:parcours
+Barres [début, fin[ ; seuls les événements reçus et les barres closes sont donnés au moteur :: moteur :: 11 15
+Ordre des égalités d'horodatage documenté :: METHODES.md :: 15 doc:METHODES.md
+Assistant CSV et Parquet : exemples, prévisualisation, fuseau, colonnes détectées, erreurs par ligne :: Imports :: nav:imports messages_d_import_en_francais petit_jeu_verifiable_a_la_main
+Schémas transactions, cotations, bougies et métadonnées :: Imports, modèles CSV :: petit_jeu_verifiable_a_la_main autres_exemples
+Réception absente : latence supposée annoncée, réception reconstruite :: rapport d'import :: anomalies_signalees import_niveau_a_identique_au_moteur_direct
+Données retardées signalées :: badge, Sources et latence :: flux_differe_etiquete
+Trous signalés : minute incomplète, entrées bloquées, réparation reconnue :: journal, Imports :: 18 trou_de_sequence_repare_ou_non trous_prouves_d_un_historique
+Corrections et annulations : vue observée et vue corrigée, décisions passées intactes :: Imports :: versions_observee_et_corrigee
+Tailles invalides, prix hors incrément, carnets croisés, doublons, séquences hors ordre :: rapport d'import, anomalies :: anomalies_signalees 12 18 messages_d_import_en_francais
+Deux transactions identiques en prix, heure et volume restent distinctes :: moteur :: anomalies_signalees
+Bougies 1, 5, 15 et 60 minutes depuis la même source :: graphique :: 11 17 atr_par_unite_de_temps_et_entre_seances
+Niveau A : transactions signées et cotations, codes d'agresseur vérifiés :: Imports :: import_niveau_a_identique_au_moteur_direct agresseurs_estimes_et_codes_inverses
+Niveau B : estimation par les cotations antérieures, étiquetée, sinon inconnu :: Imports, atelier :: agresseurs_estimes_et_codes_inverses
+Niveau C : bougies seules, calculs approchés annoncés, Footprint et CVD coupés, aucun passage automatique :: Imports :: 14 31
+Volume inconnu compté dans le total et le VWAP, jamais dans le delta ; part classée affichée :: Footprint, fiches :: 2 couverture_exigee_sur_chaque_barre part_classee_sur_le_graphique
+Mesure absente = « N/D », blocage expliqué, dernier horodatage de chaque flux :: partout :: 14 31 actif_calme_ou_flux_muet
+Trou, horloge figée, déconnexion : entrées bloquées, protections actives :: moteur :: 18 saut_d_horloge incidents_simules
+
+## 04 A | Données gratuites et traitement local
+Générateur de transactions signées et de cotations, scénarios reproductibles :: démo :: 15 scenarios_nommes
+Lecteur de fichiers locaux complétés en continu :: Imports, Fichier mis à jour en continu :: fichier_continu_et_reprise flux_exemple
+Latence et débit mesurés, pic de volatilité compris :: RAPPORT_CHARGE.md :: 24 doc:RAPPORT_CHARGE.md
+~ Flux gratuit, officiel et autorisé de transactions CME ou COMEX : aucun identifié, aucun activé, et c'est écrit à l'écran :: Sources et latence :: 19 doc:LIMITES.md
+Capacités disponibles indiquées par symbole :: Imports, Capacités par actif :: 14 nav:imports
+Donnée quotidienne ou différée jamais présentée comme instantanée :: badges et statuts :: 14 19 flux_differe_etiquete
+Mises à jour du carnet jamais comptées comme volume :: moteur :: 17
+Registre des sources : adresse, accès, vérification, conditions, coût, limites, fréquence, droits :: Sources et latence, SOURCES.md :: 27 nav:ecrans doc:SOURCES.md
+Liste blanche de domaines, limite de requêtes, cache, date du prochain essai :: Sources et latence :: 26 27
+Chemin de décision sans HTTP, base analytique, IA ni navigateur ; interface fermée sans effet :: moteur :: 17 25
+Chemin d'affichage : WebSocket différentiel, 20 à 50 ms, mode économe 100 ou 250 ms :: Sources et latence, Rythme :: 17 24 nav:guide canaux_separes_et_analyse_en_direct
+Alerte critique diffusée aussitôt ; client lent resynchronisé par instantané, aucune transaction perdue :: serveur :: mesures_du_navigateur_et_alerte_immediate 17 canaux_separes_et_analyse_en_direct bande_des_transactions_bornee
+À chaque tick : aperçu, stops, objectifs, annulations ; restrictions d'annonce aussi par minuterie :: moteur :: minuterie_sans_aucun_tick 20 22 prix_d_execution_et_latence
+Variante intrabougie distincte, éteinte par défaut, réservée au tick par tick :: atelier, Laboratoire :: variante_intrabougie
+Heures séparées : marché, fournisseur, réception, décodage, traitement, envoi, navigateur, première image :: Sources et latence :: mesures_du_navigateur_et_alerte_immediate 24 fichier_continu_et_reprise
+Horloge monotone pour les durées, dérive surveillée, décalage du navigateur avec incertitude, « délai inconnu » sinon :: Sources et latence :: mesures_du_navigateur_et_alerte_immediate 24 saut_d_horloge
+Médiane, p95, p99, maximum, nombre et période sur 60 s et 15 min, par symbole :: Sources et latence :: 24 depassements_de_delai_comptes
+Inactivité d'un actif distinguée d'une perte de connexion :: « Pourquoi », Sources et latence :: actif_calme_ou_flux_muet
+Objectif p99 ≤ 5 ms à 1×, 5× et 10×, trois actifs, matériel et version publiés, mesures avant et après :: RAPPORT_CHARGE.md :: 24 doc:RAPPORT_CHARGE.md
+Mode fluide et mode économe comparés sur la même machine :: RAPPORT_CHARGE.md :: doc:RAPPORT_CHARGE.md
+Reprise au dernier point de contrôle, dédoublonnage, aucun ordre dupliqué pendant le rattrapage :: simulation continue :: 18 fichier_continu_et_reprise arret_du_programme_et_reprise
+Cohérence du portefeuille vérifiée avant de réarmer :: Réconcilier :: 12 18 nav:interactions
+Aucun basculement silencieux de source ; changement de provenance affiché :: journal :: mesures_du_navigateur_et_alerte_immediate 18
+
+## 04 B | Centre de macroéconomie
+BLS : API v1 sans inscription, identifiants et transformations contrôlés, un niveau n'est jamais un taux :: Conjoncture :: 26 bls_en_une_requete un_taux_varie_en_points reel:24/12/2026
+~ BLS : flux RSS et calendrier ICS, implémentés, refusés aux programmes sans contact (HTTP 403) :: Sources et latence, import ICS :: 26 reel:24/12/2026
+Réserve fédérale : flux RSS de politique monétaire et de discours, liens FOMC et communiqués :: Conjoncture :: 26 publications_rattachees_au_calendrier reel:24/12/2026
+Trésor : courbes nominale et réelle quotidiennes en XML, dates alignées, étiquette « QUOTIDIEN » :: Conjoncture :: 19 26 reel:24/12/2026
+BEA : PIB et PCE par fichiers officiels gratuits, lien vers le calendrier :: Conjoncture, Importer une série :: vrais_tableaux_du_bea fichiers_complets_du_bea reel:24/12/2026
+Fourchette cible des Fed Funds et taux effectif :: Conjoncture, Résumé du matin :: fourchette_cible_decodee_et_verifiee fourchette_et_options_dans_l_application reel:24/12/2026
+Modèle CSV des événements et prévisions, import ICS :: Imports, modèles :: macro_csv_attachee_a_un_jeu csv_precision_fuseau_et_fournisseur nav:imports
+« Estimation personnelle » horodatée, séparée du consensus ; aucun consensus fabriqué :: Macro et calendrier :: 21 nav:interactions
+« Synchroniser les sources gratuites », rafraîchissement au rythme autorisé, requêtes conditionnelles, attente progressive :: Conjoncture :: 26 options_eteintes_puis_choisies
+Date économique, dernière réception, délai, dernière réussite, prochain contrôle ; badge « ancien » en panne :: Conjoncture, Sources :: 26 nav:ecrans
+Inflation : CPI, Core CPI, PPI, PCE, Core PCE, mensuel et annuel, CVS et non CVS :: Conjoncture :: bls_en_une_requete fichiers_complets_du_bea resume_du_matin_sans_invention
+Emploi : NFP, chômage, salaires, JOLTS, révisions séparées ; allocations chômage par import :: Conjoncture :: bls_en_une_requete resume_du_matin_sans_invention series_importees
+Activité : PIB, consommation, production industrielle ; ventes au détail, ISM et PMI par import autorisé :: Conjoncture :: fichiers_complets_du_bea fichier_xml_de_la_reserve_federale series_importees
+FOMC : décision, conférence et compte rendu représentés séparément ; projections par lien :: Macro et calendrier :: annonces_reconnues_par_leur_titre 22 publications_rattachees_au_calendrier
+Option BCE et Banque d'Angleterre, éteinte par défaut ; Banque du Japon par import :: Sources et latence :: options_eteintes_puis_choisies fourchette_et_options_dans_l_application reel:24/12/2026
+Rendements à 2 et 10 ans, écart en points de base, taux réel, compensation d'inflation à même date :: Conjoncture :: 26 resume_du_matin_sans_invention
+Séries sans accès gratuit nommées comme indisponibles :: Conjoncture :: resume_du_matin_sans_invention fourchette_et_options_dans_l_application
+Événement versionné : identifiants, période, unité, transformation, horaire, précision, fuseau, heures de publication, de réception et d'affichage :: détail d'une annonce :: 21 csv_precision_fuseau_et_fournisseur nom_et_perimetre
+Messages originaux conservés quand la licence l'autorise :: var/cache/sources/originaux :: messages_originaux_conserves
+CPI mensuel et annuel jamais fusionnés ; reports, annulations, horaires approximatifs, annonces simultanées :: Macro et calendrier :: 22 horaire_approximatif_marge_ajoutee heure_inconnue_suspend_jusqu_a_verification un_taux_varie_en_points
+Consensus figé avant publication et réception ; heure incertaine : borne prudente et incertitude marquée :: détail d'une annonce :: 21 consensus_incertain_signale
+Chaque révision gardée avec sa propre date de réception :: Conjoncture, Résumé du matin :: 21 relecture_des_quinze_derniers_jours resume_du_matin_sans_invention
+Surprise brute, révision, surprise standardisée sur 24 (minimum 12), N/D si l'écart type est nul :: Macro et calendrier :: 21
+Aucune règle « chiffre donc sens » ; hypothèse étiquetée, événements proches montrés :: Réaction des marchés :: 23 etude_macro_et_reactions
+Résumé par règles locales, sources et heure, hors du moteur de décision :: Macro et calendrier, Conjoncture :: resume_du_matin_sans_invention 25
+
+## 05 | Les six indicateurs
+Double calcul indépendant : VWAP, écart type, CVD, quatre ATR, RVOL, profils, pente et scores retrouvés depuis les transactions brutes :: moteur :: indicateurs_et_scores_retrouves_depuis_les_transactions
+Chaque paramètre modifiable, validé par le moteur, exportable et versionné, avec unité, bornes, préchauffage et valeur effective :: atelier :: 34 nav:interactions doc:PARAMETRES.md
+Nouvelle version au prochain cycle ; trade ouvert et passé intacts ; durcissement du risque immédiat :: atelier :: reglages_a_chaud
+VWAP et variance pondérée, HLC3 avec avertissement en bougies, volume nul = N/D :: 5.1 :: 1 14
+Bandes à ±1, ±2 et ±3 écarts-types, autour des prix :: 5.1 :: 1 vwap_hebdomadaire_bandes_et_pente
+VWAP hebdomadaire selon le calendrier, deux ancrages : heure, événement, pivot confirmé :: 5.1 :: vwap_hebdomadaire_bandes_et_pente ancrages_evenement_et_pivot
+Distance en points, ticks et %, z-score, pente S sans franchir la remise à zéro :: fiche VWAP :: indicateurs_et_scores_retrouves_depuis_les_transactions vwap_hebdomadaire_bandes_et_pente 28 34
+Profil : séance précédente, séance en formation, composite de cinq séances :: 5.2 :: composite_zone_de_valeur_et_noeuds 34
+POC, VAH, VAL, égalités, rangées vides, zone de valeur de 50 à 95 % :: 5.2 :: 5 composite_zone_de_valeur_et_noeuds
+HVN et LVN en option, lissés sur trois rangées, bords écartés :: 5.2 :: composite_zone_de_valeur_et_noeuds
+Niveaux de la veille figés toute la séance ; profil final du jour jamais lu en cours de séance :: 5.2 :: 11 30
+Delta, CVD, delta relatif D, chandeliers CVD, part classée :: 5.3 :: 2 17 part_classee_sur_le_graphique
+D3 sur trois minutes closes, couverture minimale de 90 % sur chaque barre :: 5.3 :: 2 couverture_exigee_sur_chaque_barre
+Divergences entre pivots confirmés, datées de la confirmation, 30 barres au plus, annotation seule :: 5.3 :: divergence_datee_de_sa_confirmation
+Footprint : vendeurs à gauche, acheteurs à droite, inconnu, volume, delta, POC de barre :: Footprint :: 6 17 nav:interactions
+Déséquilibres diagonaux, volume dominant minimal, dénominateur nul ignoré, empilement :: 5.4 :: 6
+Absorption possible, confirmée à la clôture suivante, amplitude nulle écartée, sans étiquette d'institution :: 5.4 :: absorption_possible_puis_confirmee scenarios_nommes
+RVOL par barre et cumulé, 20 séances (10 à 60), jamais le cumul d'une journée entière :: 5.5 :: 3 references_du_rvol_sans_creneau_incomplet
+RVOL : jour férié, clôture anticipée, créneau incomplet, référence nulle ; dates des références montrées :: 5.5, fiche RVOL :: 3 references_du_rvol_sans_creneau_incomplet trou_de_sequence_repare_ou_non 28
+ATR de Wilder à 1, 5, 15 et 60 minutes, gaps, séances précédentes du même contrat, jamais un sens de trade :: 5.6 :: 4 atr_par_unite_de_temps_et_entre_seances
+
+## 05 A | « Analyser maintenant »
+Gratuit, local, utilisable bot arrêté, aucun ordre soumis, modifié ou annulé :: barre persistante :: 28
+Trois actifs ou un seul, scalping, day trading ou les deux, horizons réglables :: barre persistante, atelier :: 28 horizons_reglables_dans_l_atelier nav:ecrans
+Vue complète en moins de 20 s, cible 10 s, aucun délai artificiel, p50, p95, maximum et dépassements :: Sources et latence, RAPPORT_CHARGE.md :: 32 depassements_de_delai_comptes doc:RAPPORT_CHARGE.md
+À 20 s : lignes prêtes visibles, retardataires identifiés, relance ciblée ; une tâche tardive n'écrase rien :: Analyse :: 32
+Étapes réelles, compteur, annulation, double clic sans second calcul :: barre persistante :: 28 nav:ecrans
+Démarrage à froid : préparation, séances manquantes et cache montrés à part :: écran d'attente, Sources :: 32 doc:RAPPORT_CHARGE.md
+Instant figé, versions figées, barres déjà closes seulement, dernier prix à part :: rapport d'analyse :: 28 30
+« À actualiser » après une nouvelle bougie ; bouton utilisable en pause ou pendant une suspension :: Marchés :: nav:interactions 34 40
+« DÉMO FICTIVE », « REPLAY DU… », « DIFFÉRÉ DE… » ; fenêtre projetée depuis la date des données :: rapport d'analyse :: 14 flux_differe_etiquete 28
+Donnée périmée : ancien résultat daté, « actualisation impossible » :: Marchés :: actualisation_impossible
+Scénario dominant, écart en points, qualité, indicateurs exploitables sur six, heure de fin, horizons divergents écrits :: Marchés, Analyse :: 28 34 nav:parcours
+Scores /100 sans symbole % ; probabilités seulement après validation :: Marchés, Analyse :: 31 nav:parcours
+Six fiches : valeur, précédente, variation, unité, heure, provenance, règle, seuils, rôle, état, calcul :: « Pourquoi ce résultat ? » :: 28 nav:parcours
+Un clic sur un seuil ouvre le bon réglage ; aucun seuil dupliqué dans le navigateur :: fiches, atelier :: 34 nav:interactions
+Maintien et rejet d'une borne, sans compter un franchissement comme une cassure :: fiche Volume Profile :: rejet_d_une_borne
+Épuisement facultatif du Footprint, information sans effet sur le score :: fiche Footprint :: epuisement_du_footprint
+Deux arguments, un facteur contraire, niveaux qui changeraient l'analyse, prochaine annonce, spread, filtres :: « Pourquoi ce résultat ? » :: 28 34 nav:ecrans
+Formules V, P, C, F, flux, direction, activité, volatilité, impulsion et R :: analysis/scanner.py :: indicateurs_et_scores_retrouves_depuis_les_transactions 29 34 rejet_d_une_borne
+Total exact de 100, plancher de 1, plus fort reste, ex æquo, indécis, contradictoires :: analysis/scoring.py :: 29
+Donnée requise absente : trois scores N/D, informations exploitables listées :: Analyse :: 31 trou_de_sequence_repare_ou_non
+Bande de range figée, classes hausse, baisse et range, bornes incluses :: rapport d'analyse :: 30
+« Horizon hors séance » ; fenêtres interrompues et changements d'échéance exclus ; résultat rapproché sans recalcul :: Historique des analyses :: 30 34 exemples_sans_interruption
+Régression logistique multinomiale régularisée, standardisation apprise en développement :: Laboratoire, Préparer les probabilités :: 33
+Découpage 60/20/20, calibration par température, purge, aucun clic compté comme observation :: Laboratoire :: 33 decoupage_chronologique exemples_sans_interruption
+Fiabilité par tranche, effectifs, incertitude, Brier, perte logarithmique, comparaison à la référence :: Laboratoire :: 33
+Seuils avant affichage (60 séances, 300 observations, 30 par classe, calibration ≤ 0,08), réglables et figés dans la fiche :: atelier, Laboratoire :: 33 criteres_des_modeles_reglables_et_figes
+Trois probabilités, total 100 %, plus fort reste au dixième, sans plancher :: Analyse :: 33 39
+Dérive et validité de 30 séances ; sinon retour aux scores :: Analyse :: 31 derive_des_modeles
+~ Probabilités sur données réelles : historique réel, signé et autorisé nécessaire ; la démo ne les débloque jamais :: LIMITES.md :: 33 39 doc:LIMITES.md
+Historique archivé avant le résultat, exports JSON et CSV complets, qualité mesurée à part des trades :: Analyse, Historique :: 30 40
+API /analyses, /models/validate, progression sur un canal distinct, cache par versions :: API.md :: api_et_modules_exiges canaux_separes_et_analyse_en_direct doc:API.md
+Démo avec un exemple complet, un contradictoire et un incomplet :: scénarios :: 34 31 scenarios_nommes
+
+## 05 B | Gamma Exposure facultatif
+Interrupteur accessible au clavier, mémorisé par profil, distinct du calque des niveaux :: barre persistante, Options · GEX :: 35 nav:interactions
+Éteint : aucune lecture de chaîne ni de modèle, résultat identique à la version à six indicateurs :: Analyse :: 35
+Allumé : référence conservée, statut exclu, indisponible, informatif ou intégré, et sa cause :: Marchés, Analyse :: 36 gex_integre_de_bout_en_bout
+Changement en cours de calcul : branche gamma invalidée, réponse tardive ignorée :: Analyse :: 40
+Exemple fictif hors ligne, badge « GEX FICTIF », import CSV et Parquet, modèle, erreurs par ligne :: Options · GEX :: 36 autres_exemples nav:imports
+Identification complète d'une option, positions nettes signées avec méthode et heure :: Options · GEX :: 37 autres_exemples
+Chaîne ES, NQ ou GC : référence distincte, informative, jamais transposée :: Options · GEX :: chaine_d_options_d_un_autre_contrat
+Fraîcheurs indépendantes, « veille » affichée, un recalcul ne rajeunit rien, aucune publication future :: Options · GEX :: 38 gex_releves_successifs_et_cadences
+Black-76 pour les options européennes ; américaines sans gamma fiable, expirées, doublons et valeurs non finies écartées :: gex/core.py :: 37
+Exposition brute = |gamma| × OI × M × F² × 0,01 ; nette signée ; put acheté à gamma positif ; signe inconnu = N/D :: Options · GEX :: 37
+Préparation de séance ou recalcul dynamique, strikes 5 s, niveaux 10 s, réglables :: Options · GEX :: gex_releves_successifs_et_cadences nav:interactions
+Histogramme, carte thermique, historique, 0DTE, murs et ex æquo, distances :: Options · GEX :: 37 nav:interactions
+Gamma Flip : recalcul à chaque prix, ±5 % réglable, racines multiples, motif si absent, sensibilité :: Options · GEX :: 38
+Régime positif : amortissement possible ; négatif : amplification possible ; jamais un sens :: Options · GEX :: 38 nav:interactions
+Colonnes « Sans GEX », « Avec GEX » et « Écart en points », N/D si informatif :: Analyse :: 36 39 gex_integre_de_bout_en_bout
+Second modèle par actif et horizon, comparé sur les mêmes fenêtres, « Apport du GEX non démontré » sinon :: Laboratoire :: 39 modele_enrichi_sur_donnees_fictives
+Hypothèses manuelles isolées dans un bac à sable :: Options · GEX :: bac_a_sable_isole nav:interactions
+« Revenir aux six indicateurs » sans effacer les imports ; champs gex_* dans le journal et les exports :: atelier :: 40 nav:ecrans
+~ Chaîne d'options réelle : fichier autorisé nécessaire :: LIMITES.md :: doc:LIMITES.md
+
+## 06 | Règles d'entrée
+Détection, déclenchement et sortie séparés ; mêmes signaux pour les trois styles :: moteur :: etude_isolee_memes_entrees_de_reference sorties_par_mode
+États ATTENTE à BLOQUÉ, avec heure et motif, sur barre close :: Marchés :: 10 16 nav:parcours
+A1. Contrôles préalables, mesure reçue, seuil et action corrective :: « Pourquoi le bot attend-il ? » :: 14 nav:parcours
+A2. Contexte : pente S, clôtures 5 et 15 minutes déjà closes :: stratégie A :: a_contexte_et_zone a_seuils_inclus 11
+A3. Zone figée, tolérance, niveau de la veille à moins de 0,50 ATR, départ de l'extérieur, contact :: stratégie A :: a_contexte_et_zone a_seuils_inclus a_signal_de_reference
+A4. Confirmation simultanée sur trois barres au plus, invalidation prioritaire :: stratégie A :: a_confirmation_simultanee a_trois_barres_puis_expiration a_invalidation_prioritaire
+A5. Ordre stop un tick au-delà, deux minutes, jamais réactivé, annulé si l'invalidation casse ou si un blocage apparaît :: stratégie A :: validite_de_deux_minutes_sans_reactivation creux_d_invalidation_casse_avant_le_declenchement blocage_pendant_l_attente
+A6. Stop derrière la séquence, minimum 0,50 ATR 1 min, maximum 1,50 ATR 5 min, jamais éloigné :: stratégie A :: a_signal_de_reference a_stop_minimal_maximal stop_jamais_eloigne_apres_execution
+A7. Espace d'au moins 1 R avant le prochain niveau ; variante si non mesurable :: stratégie A :: a_espace_disponible
+A8. Vente : miroir exact, testé à part :: stratégie A :: a_signal_de_reference a_confirmation_simultanee 10
+A9. Long et court simultanés : deux refus ; VWAP plat : attente :: moteur :: conflit_de_sens_et_priorite_a scenarios_nommes
+B. Plage de 15 minutes, cassure 5 minutes avec volume, nouveau test, un essai par niveau, éteinte par défaut :: stratégie B :: b_cassure_et_nouveau_test strategie_b_et_actif_non_negocie
+B. Journal séparé, priorité à A dans le même sens :: journal :: conflit_de_sens_et_priorite_a strategie_b_et_actif_non_negocie
+
+## 06 A | Filtre macroéconomique
+CPI, Core PCE et emploi : de T−10 à dix minutes après la réception :: moteur :: 20 fenetre_de_chaque_type_d_annonce annonces_reconnues_par_leur_titre
+FOMC : dès T−15, quinze minutes après la fin confirmée de la conférence, vingt sans conférence :: moteur :: 22 fenetre_de_chaque_type_d_annonce
+Autres annonces élevées ±5 minutes ; secondaires sans effet ; listes et marges par actif :: atelier :: fenetre_de_chaque_type_d_annonce liste_macro_personnalisee_par_actif liste_macro_appliquee_au_bot annonce_inattendue_et_marges_par_actif
+Retard, flux absent ou horaire non fiable : suspension maintenue, incertitude affichée :: Macro et calendrier :: 20 heure_inconnue_suspend_jusqu_a_verification horaire_approximatif_marge_ajoutee
+Annulation, report, fenêtres fusionnées, annonce inattendue dès sa réception :: moteur :: 22 annonce_inattendue_et_marges_par_actif
+Début de suspension : entrées et propositions annulées, positions protégées, sorties conservées :: moteur :: 20 22
+Variante de clôture préventive :: atelier, Laboratoire :: etude_macro_et_reactions
+Reprise : cotations fraîches, spread conforme 30 s, barre entièrement postérieure, aucun ancien signal :: moteur :: reprise_apres_suspension 22
+Calendrier du jeu seul, jamais celui d'un autre temps ; historique macro absent : rien n'est affirmé :: moteur :: macro_csv_attachee_a_un_jeu calendrier_public_complet_en_simulation_continue
+Alertes à T−30, T−10, T−1 et à la réception, son éteint, compte à rebours, motif exact :: barre de lecture, journal :: alertes_locales alerte_sans_compte_a_rebours_invente alertes_de_la_liste_personnelle nav:interactions
+Filtre désactivé, calendrier seul ou strict :: atelier :: horaire_approximatif_marge_ajoutee etude_macro_et_reactions
+
+## 07 | Trois gestions de sortie
+R de prix figé ; R net sur risque initial budgété, frais et glissement compris ; dénominateur jamais modifié :: moteur, journal :: 9 statistiques_a_la_main capital_brut_net_et_latent
+Scalping : +1 R, stop, clôture opposée avec D3 opposé, huit minutes :: moteur :: sorties_par_mode sortie_sur_cloture_opposee duree_maximale_du_scalp
+Day trading : +3 R, stop suiveur dès +1,5 R, jamais de recul, clôture forcée :: moteur :: sorties_par_mode stop_suiveur 10 22
+Hybride : 50 / 25 / 25 à +1, +2 et +5 R, continuation vérifiée après TP1 et à chaque clôture 5 min :: moteur :: sorties_par_mode continuation_apres_tp1 9
+Lots de 1, 2, 3, 4 et plus ; « hybride réduit à un scalp » ; variante conditionnelle :: moteur :: 9 un_contrat_en_hybride
+Exécution partielle : seule la quantité exécutée est protégée, jamais de position inverse :: moteur :: 12 prix_d_execution_et_latence stop_prioritaire_sur_l_objectif
+Part des signaux hybrides fractionnables affichée :: Laboratoire :: statistiques_a_la_main
+
+## 08 | Risque partagé
+Profil « Bac à sable » : 50 000 USD, 0,20 %, 0,40 %, 0,80 %, six entrées, trois par actif, deux positions, quatre contrats :: config/, atelier :: valeurs_initiales_du_cahier_des_charges interfaces_et_profil_en_fichiers 13
+Pause de dix minutes après perte, arrêt après trois pertes de suite, ni martingale, ni renfort, ni pyramide :: moteur :: pauses_plafonds_et_pertes_consecutives
+Groupe MES + MNQ : une seule exposition ou intention ; coût relatif le plus faible, puis ordre des symboles :: moteur :: 13 deux_actifs_departages_par_le_cout_puis_l_ordre
+Budget réservé à la création de l'intention, libéré à l'annulation :: moteur :: 12 13 22 validite_de_deux_minutes_sans_reactivation
+Budget = minimum des trois capacités, sans double comptage :: moteur :: budget_plus_petit_des_trois capacite_quotidienne_au_pire_cas
+Risque unitaire, quantité entière, marge ; marge inconnue : aucune automatisation :: moteur :: 8 marge_inconnue_ou_insuffisante
+Écart d'exécution : reliquat annulé, réduction immédiate, perte réelle montrée :: moteur :: depassement_du_budget_a_l_execution ouverture_au_dela_du_stop
+Journée de risque à 00:00 New York, réalisé et latent au prix de liquidation avec frais de sortie :: moteur :: verrou_journalier_leve_a_minuit_new_york capital_brut_net_et_latent
+Franchissement : entrées bloquées, ordres annulés, clôture demandée, compteurs conservés au redémarrage :: moteur :: 13 perte_journaliere_franchie_par_une_cloture
+Priorité au stop, puis à l'horaire, puis aux objectifs ; les sorties ignorent les filtres d'entrée :: moteur :: stop_prioritaire_sur_l_objectif 20 22
+« Pause » et « Arrêt d'urgence » séparés ; réarmement manuel après contrôle :: barre persistante :: 12 22 nav:interactions
+« Sortie en attente de prix fiable », position visible, aucune exécution fabriquée :: Marchés :: sortie_en_attente_de_prix_fiable
+
+## 09 | Exécutions et simulation
+Un seul moteur pour replay, démo, backtest et simulation ; horloge, flux et passerelle derrière des interfaces :: engine/core.py, adapters/base.py :: 15 import_niveau_a_identique_au_moteur_direct interfaces_et_profil_en_fichiers
+Identifiants uniques de la stratégie au trade ; commande relancée sans second effet :: journal :: 12 securite_locale executions_identifiees_et_transactions_distinctes
+Marché, limite, stop, ordres liés, annulation, remplacement ; soumission, acceptation, rejet, expiration, partiel, complet :: moteur :: 12 validite_de_deux_minutes_sans_reactivation prix_d_execution_et_latence
+Protection mise à jour après chaque exécution, urgence si elle ne correspond pas :: moteur :: 12 18
+Meilleur ask ou bid après délai, glissement défavorable, spread non compté deux fois, gap dégradant :: moteur :: prix_d_execution_et_latence ouverture_au_dela_du_stop 8
+Limite passive : transaction strictement au-delà, taille limitée, jamais un prix pire :: moteur :: prix_d_execution_et_latence doc:LIMITES.md
+Frais 1 USD par côté, délai 150 ms, marge 3 000 USD, fictifs ; fiche par actif ; vrais coûts exigés avant un test représentatif :: Contrats suivis, Laboratoire :: 27 couts_supposes_signales fiche_des_contrats
+Cotations de 2 s au plus, alerte à 5 s, réglables ; âge mesuré sur l'horloge simulée ; aucune exécution sans cotation utilisable :: moteur, atelier :: 14 actif_calme_ou_flux_muet entree_declenchee_sans_cotation_annulee
+Variante OHLCV distincte, exécution à la barre suivante, scénario défavorable, trade ambigu :: Laboratoire :: ohlcv_barre_ambigue
+Fin sans cours : test incomplet ; redémarrage : comparaison, entrées bloquées si divergence :: moteur :: arret_du_programme_et_reprise 12
+
+## 10 | Cockpit web
+Grille en 1920 × 1080 et 1366 × 768, tablette, surveillance mobile :: interface :: 16 nav:parcours nav:ecrans
+Thème graphite et couleurs demandées, icônes et mots en plus des couleurs, chiffres tabulaires :: web/src/theme.ts, styles.css :: couleurs_du_theme nav:parcours
+Raccourcis clavier sûrs, dispositions, calques et repères mémorisés :: Marchés :: nav:interactions
+A. Barre persistante complète, séance préchauffée arrêtée avant une annonce :: tous les écrans :: nav:parcours nav:guide
+B. Trois panneaux : échéance, prix, bid/ask, spread, variation, VWAP, pente, niveau, D3, RVOL, ATR, exposition, état ; limite partagée signalée :: Marchés :: nav:parcours 13
+C. Chandeliers 1/5/15/60, VWAP, bandes, profil, niveaux, stop, objectifs, ancrages, exécutions, zoom, curseur, dernière bougie, panneaux masquables :: Marchés :: nav:interactions nav:parcours
+C. Footprint agrandi, légende français et anglais, agrégation, surbrillance, calcul exact au survol :: Footprint :: nav:interactions part_classee_sur_le_graphique
+D. Valeur, seuil, unité, résultat et dernière transition de chaque condition ; obligatoires et facultatives séparées ; retour au graphique :: « Pourquoi le bot attend-il ? » :: nav:parcours nav:guide
+D. Risque en dollars, contrats, distance au stop, plan de sortie, version :: « Pourquoi le bot attend-il ? » :: nav:parcours
+E. Formulaire guidé, familles, aide, formules, global, exceptions, valeur effective, incidents :: Atelier de stratégie :: 34 incidents_simules nav:interactions
+E. Cloner, renommer, comparer, importer, exporter, annuler, restaurer, refuser l'incohérent, trade témoin :: Atelier de stratégie :: nav:interactions
+F. Positions, ordres, exécutions, filtres, commentaire, motifs, conditions, exports, « Rejouer 5 minutes avant » :: Ordres et journal :: nav:parcours nav:ecrans executions_identifiees_et_transactions_distinctes
+G. Période, données, actifs, versions, trois styles, capital, drawdown, distribution en R, carte horaire, refus, coûts, premier filtre bloquant :: Laboratoire :: nav:ecrans nav:guide laboratoire_bornes_drawdown_export
+H. Lecture, pause, pas à pas, 1× à 100×, prochain signal, prochain refus, retour arrière déterministe, futur invisible, « Comparer les sorties » :: barre de lecture, Laboratoire :: 15 25 retour_arriere_puis_relecture_identiques prochain_signal_absent_ne_bouge_pas nav:guide
+I. Prochaine annonce, jour, semaine, passées, filtres, colonnes, détail, repères prévu et reçu, tiroir :: Macro et calendrier :: nav:interactions nav:ecrans
+J. Réaction de +1 s à +60 min, publication ou réception, base 100 ou ticks, N/D et « en attente » :: Réaction des marchés :: 23 reaction_mesuree_a_la_main nav:interactions
+K. Courbes sur 1 mois à 5 ans, thèmes séparés, unités, rythme, source, résumé du matin :: Conjoncture :: nav:ecrans nav:imports resume_du_matin_sans_invention
+L. Statuts, autorisation, profondeur, dernier message, rattrapage, retard, latence, dérive, « Tester la connexion » :: Sources et latence :: 19 24 fourchette_et_options_dans_l_application nav:ecrans imports_locaux_identifies
+M. Options · GEX, choix distincts, même interrupteur synchronisé :: Options · GEX :: 35 nav:interactions
+
+## 11 | Backtest et validation
+Étude 1 : mêmes signaux et mêmes entrées dans trois portefeuilles isolés :: Laboratoire, Comparer les sorties :: etude_isolee_memes_entrees_de_reference 25 nav:guide
+Étude 2 : portefeuille chronologique avec contraintes ; jamais une somme de trois backtests :: Laboratoire :: 13 plans_de_robustesse nav:guide
+60 / 20 / 20 chronologique, test final scellé, ouvert une fois :: Laboratoire :: decoupage_chronologique optimisation_puis_ouverture_unique test_final_ouvert_une_seule_fois_meme_en_parallele test_final_repris_apres_un_arret
+Validation glissante 60 + 20 par pas de 20, profondeur insuffisante dite :: Laboratoire :: decoupage_chronologique validation_glissante_et_test_final_scelle
+Rapport par actif, sens, heure, stratégie, sortie et portefeuille ; toutes les mesures demandées ; N/D motivé :: Laboratoire :: statistiques_a_la_main
+Drawdown sur valeur liquidative, positions ouvertes comprises :: Laboratoire :: statistiques_a_la_main laboratoire_bornes_drawdown_export
+Coûts ×1, ×2 et ×3, délais 50, 150 et 500 ms, paramètres voisins, nombre de variantes journalisé :: Laboratoire :: plans_de_robustesse optimisation_puis_ouverture_unique
+Référence VWAP + stop ATR, retrait de chaque filtre, garde-fous du risque conservés :: Laboratoire :: plans_de_robustesse retirer_un_filtre_garde_les_garde_fous
+Intervalle par rééchantillonnage de journées, concentration signalée, aucun badge « rentable » :: Laboratoire :: incertitude_et_concentration_par_seance doc:LIMITES.md
+
+## 11 A | Apport du contexte macro
+Avec et sans filtre, à coûts et signaux égaux : refus, pertes évitées, gains manqués, glissement, drawdown, net, positions ouvertes :: Laboratoire, Apport du filtre macro :: etude_macro_complete apport_macro_mesure_actif_par_actif etude_macro_et_reactions
+Signal isolé et portefeuille complet distingués ; groupes par famille, surprise, actif et gestion ; échantillons faibles :: Laboratoire :: etude_macro_complete etude_macro_et_reactions
+Publication et réception en retard ; une révision ne remplace jamais la première publication :: Laboratoire :: publication_et_reception_en_retard 21
+
+## 12 | Architecture et installation
+Python, FastAPI, Pydantic, WebSocket, React, TypeScript strict, Vite, SQLite, Parquet, DuckDB, Canvas :: requirements.txt, web/ :: 27 api_et_modules_exiges
+Versions verrouillées, licences compatibles, aucune ressource distante, polices locales :: LICENCES.md :: nom_et_perimetre 27 doc:LICENCES.md
+Modules séparés, un seul moteur de décision, aucun signal recalculé dans le navigateur :: server/macroflow :: api_et_modules_exiges nav:parcours
+API documentée, schémas, erreurs lisibles, exemples :: API.md :: api_et_modules_exiges messages_d_import_en_francais doc:API.md
+Instantané initial, mises à jour horodatées, battements, canaux market, macro, risk et health :: WebSocket :: canaux_separes_et_analyse_en_direct api_et_modules_exiges
+Une panne du calendrier ne ralentit jamais les sorties :: moteur :: 22 25
+Prix exécutables toujours ramenés sur la grille de ticks :: moteur :: arrondi_des_objectifs 12
+Calculs longs dans des processus séparés : lecture en cours possible, arrêt propre, aucun orphelin :: Laboratoire :: etude_lue_pendant_son_calcul arret_pendant_une_etude
+Boucle locale seulement, contrôle d'origine, validation, requêtes uniques, confirmation selon le mode :: serveur :: securite_locale nom_et_perimetre
+Provenance, fraîcheur, droits et limites sur une page ; ni vente, ni paiement :: Sources et latence :: 27 nav:ecrans
+
+## 13 | Tests d'acceptation
+Petit jeu vérifiable à la main et jeu long à graine fixe, 21 séances de référence au moins :: samples/ :: petit_jeu_verifiable_a_la_main long_jeu_importable
+Dix scénarios nommés, tous par le vrai moteur :: scénarios :: scenarios_nommes
+Les 40 assertions, résultats communiqués :: RAPPORT_VALIDATION.md :: 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 doc:RAPPORT_VALIDATION.md
+
+## 14 | Livraison
+Dépôt complet et archive ZIP, testée après extraction dans un dossier neuf :: GitHub, archive ZIP :: ci
+README, configurations, dictionnaire des paramètres, jeux fictifs, exemples d'import, tests, rapport, erreurs, licences, sources :: docs/, samples/, config/ :: autres_exemples interfaces_et_profil_en_fichiers doc:PARAMETRES.md doc:ERREURS.md doc:SOURCES.md
+Démarrage Windows par script PowerShell et solution manuelle, sans abaisser les protections :: MACROFLOW.cmd, INSTALLATION_WINDOWS.md :: ci lancement_port_occupe_et_arret doc:INSTALLATION_WINDOWS.md
+Installation, démarrage, arrêt, réinitialisation et tests : commandes exactes :: INSTALLATION_WINDOWS.md :: ci deux_copies_sur_le_meme_poste doc:INSTALLATION_WINDOWS.md
+Guide « Utiliser MACROFLOW à 0 € » avec tableau des coûts :: GUIDE_0_EURO.md :: doc:GUIDE_0_EURO.md
+Parcours de démonstration en cinq minutes, GEX fictif puis retour, annonce, surprise, suspension, réaction, reprise :: Guide :: nav:guide
+Suivi à quatre états, résultats négatifs conservés, limites de la démonstration :: PROGRESS.md, LIMITES.md :: doc:LIMITES.md
+Chaque exigence reliée à sa preuve, table vérifiée par un test :: TRACABILITE.md :: tracabilite doc:CAHIER_DES_CHARGES.md
+Reprise au premier élément incomplet avec « Continue MACROFLOW » :: PROGRESS.md :: doc:RAPPORT_VALIDATION.md
+~ Premier lancement sur votre propre PC Windows 10 ou 11 :: INSTALLATION_WINDOWS.md :: doc:INSTALLATION_WINDOWS.md

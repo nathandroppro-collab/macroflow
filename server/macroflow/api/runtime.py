@@ -19,6 +19,7 @@ from ..adapters.synthetic import DEMO_DAY
 from ..analysis.scoring import outcome
 from ..analysis.scanner import span
 from ..indicators import core as I
+from ..market_data.state import whole
 from ..portfolio.trade import split_lots
 from ..config import Eff
 
@@ -133,12 +134,12 @@ class Runtime:
 
     def _public_messages(self):
         """Calendrier public ou importé, pour une lecture au présent seulement. Chaque message garde son heure de réception."""
-        out = []
+        out, old = [], int((time.time() - 2 * 86400) * SEC)
         for e in self.common.calendar():
-            if e.get("precision") == "jour" or e["kind"] == "low":
+            if e["scheduled"] < old:
                 continue
             t = int(e["received"] * SEC)
-            out.append((t, e["uid"], "schedule", {k: e.get(k) for k in ("family", "title", "kind", "unit", "transform", "period", "scheduled", "link", "source", "prev_initial") if e.get(k) is not None}))
+            out.append((t, e["uid"], "schedule", {k: e.get(k) for k in ("family", "title", "kind", "unit", "transform", "period", "scheduled", "precision", "tz", "country", "instruments", "conference", "provider_id", "provider_estimate", "link", "source", "prev_initial") if e.get(k) is not None}))
             if e.get("consensus") is not None:
                 out.append((max(t, e["consensus_at"]), e["uid"], "consensus", {"value": e["consensus"], "label": e.get("consensus_label", "estimation personnelle")}))
         return out
@@ -332,7 +333,7 @@ class Runtime:
         self._wall, self._mono = w, m
         if abs(jump) > 1:                        # horloge murale déplacée : durées incomparables, entrées bloquées
             for r, st in self.eng.states.items():
-                st.status = "gap"
+                st.status, st.seq_gap = "gap", False
                 self.eng._cancel_intents(r, "saut d'horloge")
             self.eng.log("FLUX", None, f"Saut d'horloge de {jump:+.1f} s : entrées bloquées jusqu'à resynchronisation")
         now = max(int(w * SEC) - self.delay, self.eng.now)
@@ -396,7 +397,7 @@ class Runtime:
                     st = eng.states[r["inst"]]
                     ms = (st.cur or (st.sessions[-1] if st.sessions else None))
                     seg = [m for m in ms.minutes if r["p0_time"] <= m.start < r["end_time"]] if ms else []
-                    if st.contract_id != r["contract"] or len(seg) != r.get("minutes", r["horizon"]) or any(m.empty or not m.tradable for m in seg):
+                    if st.contract_id != r["contract"] or len(seg) != r.get("minutes", r["horizon"]) or not whole(seg):
                         r["outcome"] = {"class": None, "reason": "fenêtre incomplète ou interrompue"}
                     else:
                         t = st.spec.tick
@@ -449,7 +450,7 @@ class Runtime:
         if self.src.get("type") == "tail":
             d = float(self.src.get("delay_s") or 0)
             return {"text": f"FICHIER LOCAL · DIFFÉRÉ DE {d / 60:g} MIN".replace(".", ",") if d else "FICHIER LOCAL · NON VÉRIFIÉ EN DIRECT", "kind": "file"}
-        return {"text": "SYNTHÉTIQUE · DONNÉES FICTIVES" if self.mode == "paper" else "DÉMO FICTIVE", "kind": "demo"}
+        return {"text": {"paper": "SYNTHÉTIQUE · DONNÉES FICTIVES", "replay": "REPLAY · DONNÉES FICTIVES"}.get(self.mode, "DÉMO FICTIVE"), "kind": "demo"}
 
     def inst_state(self, r):
         e = self.eng
@@ -499,7 +500,7 @@ class Runtime:
             return {"mode": self.mode, "mode_label": MODES[self.mode], "run": self.run, "source": self.src, "badge": self.badge(), "fictive": self.fictive, "title": SCENARIOS[self.src["key"]].title if self.src.get("type") == "scenario" else self.src.get("key"),
                     "now": e.now, "t0": self.t0, "t1": self.t1, "day": str(self.day), "playing": self.playing, "speed": self.speed, "bot": {"running": e.running, "paused": e.paused, "killed": e.killed, "policy": e.policy, "status": "ARRÊT D'URGENCE" if e.killed else "NON DÉMARRÉ" if not e.running else "PAUSE" if e.paused else "ACTIF"},
                     "equity": eq, "start_equity": e.start_equity, "day_pnl": eq - S.day_start_equity, "realized": e.closed_net, "risk": {"open": round(e.open_risk()), "reserved": round(sum(r["cents"] for r in S.reservations.values())), "daily_limit": round(e.risk.daily_limit), "locked": S.locked, "reason": S.lock_reason,
-                    "entries": S.entries, "max_entries": e.risk.g.max_entries_day, "losses": S.consec_losses, "budget": round(max(0, e.risk.budget(eq, e.open_risk())["budget"]))}, "insts": {r: self.inst_state(r) for r in e.states}, "positions": pos, "macro_known": e.macro_known,
+                    "entries": S.entries, "max_entries": e.risk.g.max_entries_day, "losses": S.consec_losses, "budget": round(max(0, e.budget()["budget"]))}, "insts": {r: self.inst_state(r) for r in e.states}, "positions": pos, "macro_known": e.macro_known,
                     "orders": [{"order_id": o.order_id, "inst": o.inst, "role": o.role, "type": o.typ, "side": o.side, "qty": o.qty, "rem": o.rem, "price": P(o.inst, o.px), "status": o.status, "expires": o.t_expire, "trade_id": o.trade_id} for w in e.broker.work.values() for o in w],
                     "proposals": [{"signal_id": k, "inst": p["inst"], "side": p["signal"].side, "qty": p["signal"].qty, "trigger": P(p["inst"], p["signal"].trigger), "stop": P(p["inst"], p["signal"].stop), "expires": p["expires"]} for k, p in e.proposals.items()],
                     "journal_n": len(e.journal), "closed_n": len(e.closed), "config": e.version, "prep": self.prep, "error": self.error, "incomplete": e.incomplete, "advice": self._advice(), "horizons": {h: span(next(iter(e.cfg.values())), h) for h in (5, 30)}}
@@ -548,7 +549,7 @@ class Runtime:
             def dated(L, at=None):               # dernière transition observée à la clôture d'une minute, et heure de la mesure
                 return [{**c, "since": seen[c["key"]][1] if c["key"] in seen and seen[c["key"]][0] == c["ok"] else None, "at": at or e.now} for c in L]
             return {"inst": r, "t": e.now, "state": s, "why": why, "side": e.strat.view_side[r], "setup": dated(e.strat.conds[r], e.cond_at[r]), "gates": dated(e.gates(r)), "risk": dated(e.risk.blocks(r, e.now, *busy)), "info": self._info(r), "plan": self._plan(r),
-                    "budget": e.risk.budget(e.equity(), e.open_risk()), "config": e.version,
+                    "budget": e.budget(), "config": e.version,
                     "last_transition": next(({"t": j["t"], "msg": j["msg"]} for j in reversed(e.journal) if j["inst"] == r and j["type"] in ("ETAT", "REFUS", "SIGNAL", "MACRO")), None)}
 
     def chart(self, r, tf=1, n=420):

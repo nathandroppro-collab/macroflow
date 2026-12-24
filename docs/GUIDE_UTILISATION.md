@@ -59,16 +59,16 @@ Tout se règle dans l'**Atelier de stratégie** : réglage global, exception par
 
 ![Réaction des trois marchés](images/reaction.png)
 
-- **Macro et calendrier** : annonces du jeu, unité, source, effet sur chaque actif, filtres, saisie d'une estimation ou d'une publication, report, annulation. Pour qu'une annonce secondaire suspende un actif, ajoutez son nom dans l'atelier, **Filtre macro**.
+- **Macro et calendrier** : annonces du jeu, unité, source, effet sur chaque actif, filtres, saisie d'une estimation ou d'une publication, report, annulation. Pour qu'une annonce secondaire suspende un actif, ajoutez son nom dans l'atelier, **Filtre macro**. Heure inconnue : l'actif reste suspendu ce jour-là jusqu'à la réception du chiffre ou à une levée après vérification. Heure approximative : quinze minutes de marge de chaque côté.
 - **Réaction des marchés** : les trois actifs autour de l'annonce, depuis l'heure officielle ou depuis la réception.
-- **Conjoncture** : séries, taux, synchronisation gratuite, et **Établir le résumé** pour préparer la séance.
+- **Conjoncture** : séries, taux, fourchette cible de la Fed, synchronisation gratuite, et **Établir le résumé** pour préparer la séance.
 
 ![Conjoncture, données officielles](images/conjoncture.png)
 
 Quelques séries s'importent en deux gestes, puis **Choisir un fichier** :
 
 - **PCE et PIB** : site du BEA, rubrique « Flat Files », fichiers mensuel et trimestriel.
-- **Fed Funds, production industrielle, dollar** : lien **XML** des pages H.15, G.17 et H.10 de la Réserve fédérale.
+- **Production industrielle, dollar, taux d'escompte** : lien **XML** des pages H.15, G.17 et H.10 de la Réserve fédérale.
 
 Les liens sont dans le panneau **Importer une série**.
 
@@ -80,6 +80,8 @@ Le calendrier d'un replay appartient à son jeu de données. Le calendrier publi
 2. Vérifiez les colonnes proposées et le fuseau, cochez ce qui est vrai, puis **Contrôler et importer**.
 3. Ajoutez les cotations au même jeu avec **Ajouter à**.
 4. Attachez si besoin un calendrier historique, puis **Rejouer cette séance**.
+
+Votre source numérote chaque transaction sans saut ? Cochez-le : un numéro absent prouve alors un trou. Les minutes touchées sortent des références du RVOL et les entrées restent bloquées jusqu'à la séance suivante. Sans cette garantie, les sauts sont seulement comptés.
 
 Chaque ligne refusée est citée avec son motif. `samples/LISEZMOI.md` donne les résultats attendus, recalculables à la main.
 

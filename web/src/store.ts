@@ -108,7 +108,10 @@ export function connect(mode = st.mode) {
 export const setRate = (ms: number) => { set({ rate: ms }); saveUi({ rate: ms }); ws?.readyState === 1 && ws.send(JSON.stringify({ type: "rate", ms })); };
 
 /* --- Commandes -------------------------------------------------------------------------------- */
-export const bot = (a: string, extra: Any = {}) => act(async () => { const r = await api(`/bot/${a}`, { mode: st.mode, ...extra }); if (!r.ok) throw new Error(r.message); return r; });
+const ASK: Record<string, string> = { start: "Démarrer le bot en simulation continue ? Il placera des ordres simulés au rythme de l'horloge, même interface fermée.", resume: "Reprendre les entrées simulées en simulation continue ?", reconcile: "Réarmer le bot après l'arrêt d'urgence ? Vérifiez d'abord les positions et le journal.", policy: "Changer la politique du bot en simulation continue ?" };
+/** Commande du bot. En simulation continue, réarmer ou démarrer demande une confirmation ; arrêter ou mettre en pause, jamais. */
+export const bot = (a: string, extra: Any = {}) => act(async () => {
+  if (st.mode === "paper" && ASK[a] && !confirm(ASK[a])) return null; const r = await api(`/bot/${a}`, { mode: st.mode, ...extra }); if (!r.ok) throw new Error(r.message); return r; });
 export const replay = (action: string, extra: Any = {}) => act(async () => { const r = await api("/replay", { mode: st.mode, action, ...extra }); if (r.message) toast(r.message); return r; });
 /** Active les réglages qu'un scénario étudie, puis le recharge. L'ancien profil reste dans la liste des versions. */
 export const applyAdvice = () => act(async () => {

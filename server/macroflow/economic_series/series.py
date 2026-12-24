@@ -16,6 +16,32 @@ TREASURY = {"UST2Y": ("Rendement US 2 ans", "taux nominaux", "BC_2YEAR", "nomina
             "TIPS10Y": ("Rendement réel US 10 ans", "taux réels", "TC_10YEAR", "real")}
 
 
+# Fed de New York : une même réponse donne, jour par jour, le taux effectif et la fourchette cible en vigueur.
+NYFED = {"NYF_TARGET_LOW": ("Fourchette cible des Fed Funds, borne basse", "targetRateFrom"), "NYF_TARGET_HIGH": ("Fourchette cible des Fed Funds, borne haute", "targetRateTo"), "NYF_EFFR": ("Taux effectif des Fed Funds", "percentRate")}
+ECB = {"ECB_DFR": "BCE, taux de la facilité de dépôt"}
+
+
+def decode_nyfed(raw: bytes | str) -> dict[str, list[dict]]:
+    """Une borne absente reste absente ; une fourchette inversée fait refuser la réponse entière."""
+    out = {k: [] for k in NYFED}
+    for x in json.loads(raw)["refRates"]:
+        d, lo, hi = x.get("effectiveDate") or "", x.get("targetRateFrom"), x.get("targetRateTo")
+        if x.get("type") != "EFFR" or not re.fullmatch(r"\d{4}-\d\d-\d\d", d):
+            continue
+        if lo is not None and hi is not None and not 0 <= hi - lo <= 1:
+            raise SourceError(f"Fed de New York : fourchette incohérente le {d}")
+        for k, (_, f) in NYFED.items():
+            if isinstance(x.get(f), (int, float)):
+                out[k].append({"period": d, "value": float(x[f])})
+    return {k: sorted(v, key=lambda r: r["period"]) for k, v in out.items()}
+
+
+def decode_ecb(raw: bytes) -> list[dict]:
+    """Portail de données de la BCE, réponse CSV : une ligne par jour."""
+    import csv, io
+    return sorted(({"period": r["TIME_PERIOD"], "value": float(r["OBS_VALUE"])} for r in csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))) if r.get("OBS_VALUE")), key=lambda r: r["period"])
+
+
 def decode_bls(raw: bytes | str) -> dict[str, list[dict]]:
     d = json.loads(raw)
     if d.get("status") != "REQUEST_SUCCEEDED":
@@ -89,7 +115,7 @@ def curve_metrics(store) -> dict:
 
 # --- Import local ------------------------------------------------------------------------------
 MONTHS = {m: i for i, m in enumerate(("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"), 1)}
-THEMES = ("inflation", "emploi", "activité", "Fed", "taux nominaux", "taux réels", "dollar", "import")
+THEMES = ("inflation", "emploi", "activité", "Fed", "taux nominaux", "taux réels", "dollar", "autres banques centrales", "import")
 
 
 def _period(s: str) -> str:
@@ -215,7 +241,7 @@ def parse_bea_flat(path, years: int = 10) -> dict:
         out.append({"id": "BEA_" + c, "label": lab, "theme": theme, "unit": unit, "rows": [r for r in rows if int(r["period"][:4]) > first]})
     if not out:
         raise ValueError("aucune série connue de MACROFLOW dans ce fichier")
-    return {"title": "BEA, fichier complet des comptes nationaux", "unit": "données mensuelles, dix dernières années" if file == "mensuel" else "données trimestrielles, dix dernières années", "lines": [{"line": n, **x} for n, x in enumerate(out, 1)]}
+    return {"title": "fichier complet des comptes nationaux", "unit": "données mensuelles, dix dernières années" if file == "mensuel" else "données trimestrielles, dix dernières années", "lines": [{"line": n, **x} for n, x in enumerate(out, 1)]}
 
 
 # Fichiers XML (ZIP) que la Réserve fédérale propose en téléchargement manuel sur les pages H.15, G.17 et H.10.

@@ -219,7 +219,7 @@ class StrategyBook:
             T = st.tolerance(A) if A else None
             nl = near_level(st, V, A) if V is not None else None
             lim = st.cfg.level_dist_atr * A if A else None
-            C.append(cond("level", "Niveau de la veille proche du VWAP", f"{NIV[nl[0]]} à {P(nl[2]):.2f}" if nl else "N/D", f"<= {P(lim):.2f}" if lim else "N/D", nl and nl[2] <= lim, "points", "VWAP trop loin des niveaux de la veille.", param="level_dist_atr"))
+            C.append(cond("level", "Niveau de la veille proche du VWAP", f"{NIV[nl[0]]} à {P(nl[2]):.2f}" if nl else "N/D", f"< {P(lim):.2f}" if lim else "N/D", nl and nl[2] < lim, "points", "VWAP trop loin des niveaux de la veille.", param="level_dist_atr"))
             C.append(cond("outside", "Clôture précédente hors de la zone", P(pv.c) if pv else None, f"{'>' if side > 0 else '<'} {P(V + side * T):.2f}" if V is not None and T else "N/D", V is not None and T and side * (pv.c - V) > T, "", "Le prix doit d'abord s'éloigner du VWAP."))
             hit = V is not None and T is not None and b.l <= V + T and b.h >= V - T
             C.append(cond("touch", "Contact avec la zone VWAP", f"{P(b.l):.2f} à {P(b.h):.2f}", f"{P(V - T):.2f} à {P(V + T):.2f}" if V is not None and T else "N/D", hit, "", "Attendre le retour du prix sur le VWAP."))
@@ -284,7 +284,7 @@ class StrategyBook:
             nl = near_level(st, V, A) if V is not None and A else None
             T = st.tolerance(A) if A else None
             self._ablate(C)
-            if all(x["ok"] for x in C) and nl and (nl[2] <= st.cfg.level_dist_atr * A or "level" in self.skip) and side * (b.c - V) > T:
+            if all(x["ok"] for x in C) and nl and (nl[2] < st.cfg.level_dist_atr * A or "level" in self.skip) and side * (b.c - V) > T:
                 w[side] = Setup("A·intra", side, V, A, T, nl[0], nl[1], b.end, b.c, b.c, 0, C)
 
     def on_tick(self, inst, st, p, t):
